@@ -1,0 +1,13 @@
+# Kernel config fragment for the upstream PowerVR (drm/imagination) GPU
+# on SM-T220 / MT6765.  Merge into the board config, e.g.:
+#   scripts/kconfig/merge_config.sh -m <build>/.config powervr.fragment
+#   make O=<build> olddefconfig
+#
+# The driver selects DRM_EXEC, DRM_GEM_SHMEM_HELPER, DRM_SCHED, DRM_GPUVM
+# and FW_LOADER itself.  PM and DRM are already enabled in our config.
+CONFIG_DRM_POWERVR=m
+#
+# Optional: keep vgem out of the render-node enumeration.  vgem is a virtual
+# render-only device; Aquamarine and some Mesa loaders get confused by it.
+# KWin can instead be restricted with KWIN_RENDER_NODES.
+# CONFIG_DRM_VGEM is not set

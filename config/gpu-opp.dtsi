@@ -1,0 +1,35 @@
+// SPDX-License-Identifier: (GPL-2.0-only OR MIT)
+//
+// OPTIONAL (P2): GPU OPP table for DVFS above 400 MHz.  Needs a small
+// drm/imagination patch that uses dev_pm_opp_set_rate()/regulators; the
+// upstream driver as-is ignores both supplies and never changes the clock
+// rate (it only enables the clock).
+//
+// Frequencies and voltages are the stock MediaTek table used by the Rabbit R1
+// vendor DDK (gpu-devfreq-cdad4b283096.patch):
+//   400 MHz / 650 mV, 500 MHz / 700 mV, 680 MHz / 800 mV
+// The MT6765 DVFSRC regulator driver exposes exactly 650/650/700/800 mV
+// (drivers/regulator/mtk-dvfsrc-regulator.c).
+
+/ {
+	gpu_opp: opp-table-gpu {
+		compatible = "operating-points-v2";
+
+		opp-400000000 {
+			opp-hz = /bits/ 64 <400000000>;
+			opp-microvolt = <650000>;
+		};
+		opp-500000000 {
+			opp-hz = /bits/ 64 <500000000>;
+			opp-microvolt = <700000>;
+		};
+		opp-680000000 {
+			opp-hz = /bits/ 64 <680000000>;
+			opp-microvolt = <800000>;
+		};
+	};
+};
+
+&gpu {
+	operating-points-v2 = <&gpu_opp>;
+};

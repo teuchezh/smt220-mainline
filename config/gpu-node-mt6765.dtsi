@@ -1,0 +1,33 @@
+// SPDX-License-Identifier: (GPL-2.0-only OR MIT)
+//
+// GPU node for SM-T220 (MT6765 / MT8768T) on the upstream drm/imagination
+// driver.  Include from mt6765-samsung-gta7litewifi.dts after the base DTS.
+//
+// The board DTS already has:
+//   &gpu { vcore-supply = <&mt6357_vcore_reg>;
+//          dvfsrc-vcore-supply = <&dvfsrc_vcore>;
+//          status = "okay"; };
+// Those supplies are ignored by drm/imagination today; they are kept for the
+// optional DVFS patch (see gpu-opp.dtsi and docs/DVFS-VCORE-RU.md).
+//
+// Proven on the same SoC by the Omamobile GPU experiment (Hyprland, 400 MHz).
+// Not yet tested on this tree.
+
+&gpu {
+	compatible = "img,img-rogue";
+	reg = <0 0x13000000 0 0x80000>;
+	/delete-property/ reg-names;
+	/delete-property/ interrupt-names;
+
+	clocks = <&topckgen CLK_TOP_MFG_SEL>;
+	clock-names = "core";
+
+	assigned-clocks = <&topckgen CLK_TOP_MFGPLL>, <&topckgen CLK_TOP_MFG_SEL>;
+	assigned-clock-rates = <400000000>, <0>;
+	assigned-clock-parents = <0>, <&topckgen CLK_TOP_MFGPLL>;
+
+	/* drm/imagination expects the names "a", "b", ... for its domain list. */
+	power-domain-names = "a", "b";
+
+	status = "okay";
+};

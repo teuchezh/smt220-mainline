@@ -1,0 +1,59 @@
+From f87b1e7a38b12b7e48f209d2e67e0d09307f1c94 Mon Sep 17 00:00:00 2001
+From: rlf3iii <249347361+rlf3iii@users.noreply.github.com>
+Date: Fri, 18 Dec 2026 12:19:15 -0600
+Subject: [PATCH] session: pick the render node for display-only KMS devices
+
+On SoCs whose display controller has no render node (here MediaTek
+mediatek-drm with a separate PowerVR GPU), the sole-renderD fallback
+refuses to guess when a virtual node such as vgem (/devices/faux) also
+exists, so no renderer is created. Skip faux/virtual render nodes when
+counting candidates, and add AQ_RENDER_NODE to name the render node
+explicitly.
+
+Tested on a Samsung Galaxy Tab A7 Lite (MT6765, PowerVR GE8320 via
+Zink): Hyprland renders on /dev/dri/renderD129.
+
+Assisted-by: LLM
+---
+ src/backend/Session.cpp | 14 ++++++++++++--
+ 1 file changed, 12 insertions(+), 2 deletions(-)
+
+diff --git a/src/backend/Session.cpp b/src/backend/Session.cpp
+index 27abc308..8f42a5d7 100644
+--- a/src/backend/Session.cpp
++++ b/src/backend/Session.cpp
+@@ -235,6 +235,14 @@ void Aquamarine::CSessionDevice::resolveMatchingRenderNode(udev_device* cardDevi
+     // Refs hyprwm/aquamarine#260 (M1/M2 reports), PR #237 (unconditional
+     // for non-standard buses, reverted by 8ed71bb), commit 2455556b
+     // (last known-good on M-series Asahi per the #260 thread).
++    // omamobile: explicit override, and ignore virtual/faux render nodes (vgem) when counting
++    if (renderNodeFd < 0) {
++        if (const char* explicitNode = getenv("AQ_RENDER_NODE"); explicitNode && *explicitNode) {
++            renderNodeFd = open(explicitNode, O_RDWR | O_CLOEXEC);
++            session->backend->log(AQ_LOG_WARNING, std::format("drm: AQ_RENDER_NODE={} -> fd {}", explicitNode, renderNodeFd));
++        }
++    }
++
+     if (renderNodeFd < 0) {
+         int              renderDCount = 0;
+         udev_list_entry* countEntry   = nullptr;
+@@ -245,7 +253,8 @@ void Aquamarine::CSessionDevice::resolveMatchingRenderNode(udev_device* cardDevi
+                 continue;
+             const auto* devnode = udev_device_get_devnode(dev);
+             const auto* devtype = udev_device_get_devtype(dev);
+-            if (devnode && devtype && strcmp(devtype, "drm_minor") == 0 && strstr(devnode, "renderD"))
++            const auto* sp = udev_device_get_syspath(dev);
++            if (devnode && devtype && strcmp(devtype, "drm_minor") == 0 && strstr(devnode, "renderD") && !(sp && (strstr(sp, "/devices/faux/") || strstr(sp, "/devices/virtual/"))))
+                 ++renderDCount;
+             udev_device_unref(dev);
+         }
+@@ -259,7 +268,8 @@ void Aquamarine::CSessionDevice::resolveMatchingRenderNode(udev_device* cardDevi
+                     continue;
+                 const auto* fbDevnode = udev_device_get_devnode(fbDev);
+                 const auto* fbDevtype = udev_device_get_devtype(fbDev);
+-                if (!fbDevnode || !fbDevtype || strcmp(fbDevtype, "drm_minor") != 0 || !strstr(fbDevnode, "renderD")) {
++                const auto* fbSp = udev_device_get_syspath(fbDev);
++                if (!fbDevnode || !fbDevtype || strcmp(fbDevtype, "drm_minor") != 0 || !strstr(fbDevnode, "renderD") || (fbSp && (strstr(fbSp, "/devices/faux/") || strstr(fbSp, "/devices/virtual/")))) {
+                     udev_device_unref(fbDev);
+                     continue;
+                 }

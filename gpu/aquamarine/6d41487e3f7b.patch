@@ -1,0 +1,26 @@
+From 6d41487e3f7bb47e8731e6fb7ae6dcaa8a4bb9e0 Mon Sep 17 00:00:00 2001
+From: rlf3iii <249347361+rlf3iii@users.noreply.github.com>
+Date: Fri, 18 Dec 2026 12:19:15 -0600
+Subject: [PATCH] LOCAL BUILD WORKAROUND, NOT PROPOSED: stub a libstdc++ 16.2
+ symbol
+
+The cross build used libstdc++ 16.2 headers while the target ships
+16.1, which lacks std::basic_format_arg::_M_handle_unrecognized. Provide
+an aborting stub (only reached for an invalid format argument).
+
+Assisted-by: LLM
+---
+ src/omamobile_stub.cpp | 4 ++++
+ 1 file changed, 4 insertions(+)
+ create mode 100644 src/omamobile_stub.cpp
+
+diff --git a/src/omamobile_stub.cpp b/src/omamobile_stub.cpp
+new file mode 100644
+index 00000000..09f4e1b3
+--- /dev/null
++++ b/src/omamobile_stub.cpp
+@@ -0,0 +1,4 @@
++// libstdc++ 16.1 on the tablet lacks this symbol that the 16.2 headers reference; it is only reached for an invalid format arg
++#include <cstdlib>
++extern "C" __attribute__((noreturn, visibility("default"))) void omamobile_handle_unrecognized_stub() asm("_ZNKSt16basic_format_argISt20basic_format_contextINSt8__format10_Sink_iterIcEEcEE22_M_handle_unrecognizedEv");
++extern "C" void omamobile_handle_unrecognized_stub() { abort(); }

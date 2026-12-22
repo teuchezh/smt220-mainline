@@ -1,0 +1,325 @@
+--- a/drivers/gpu/drm/panel/panel-hx83102e.c
++++ b/drivers/gpu/drm/panel/panel-hx83102e.c
+@@ -4,15 +4,16 @@
+  * Panel: Himax HX83102E TDDI in VDO sync-pulse mode; init table converted
+  * from the vendor lcm driver hx83102e_gx_hsd_incell_vdo (2022).
+  *
+- * NOTE: Bring-up template for offline DRM/KMS build. Panel reset GPIO45 is
+- * handled here; DSV 6.0 V bias / MT6370 BLED backlight regulators are not yet
+- * described in the SM-T220 DTS, so cold power-on and brightness are unverified.
++ * v17: optional vddp/vddn supplies (MT6370 DSV +/- 6.0 V) and backlight phandle
++ * (MT6370 BLED) are handled here; SM-T220 board DTS enables both. Still offline
++ * bring-up code: cold power-on, reset timing and DSI link are unverified on HW.
+  */
+ 
+ #include <linux/delay.h>
+ #include <linux/gpio/consumer.h>
+ #include <linux/mod_devicetable.h>
+ #include <linux/module.h>
++#include <linux/regulator/consumer.h>
+ 
+ #include <drm/drm_mipi_dsi.h>
+ #include <drm/drm_modes.h>
+@@ -22,6 +23,8 @@
+ 	struct drm_panel panel;
+ 	struct mipi_dsi_device *dsi;
+ 	struct gpio_desc *reset;
++	struct regulator *vddp;
++	struct regulator *vddn;
+ };
+ 
+ struct hx83102e_cmd {
+@@ -130,18 +133,69 @@
+ 	return 0;
+ }
+ 
++static int hx83102e_bias_on(struct hx83102e_panel *ctx)
++{
++	int ret;
++
++	if (ctx->vddp) {
++		ret = regulator_set_voltage(ctx->vddp, 6000000, 6000000);
++		if (ret)
++			return dev_err_probe(&ctx->dsi->dev, ret,
++					     "Failed to set vddp 6.0V\n");
++	}
++	if (ctx->vddn) {
++		ret = regulator_set_voltage(ctx->vddn, 6000000, 6000000);
++		if (ret)
++			return dev_err_probe(&ctx->dsi->dev, ret,
++					     "Failed to set vddn 6.0V\n");
++	}
++	if (ctx->vddp) {
++		ret = regulator_enable(ctx->vddp);
++		if (ret)
++			return dev_err_probe(&ctx->dsi->dev, ret,
++					     "Failed to enable vddp\n");
++	}
++	if (ctx->vddn) {
++		ret = regulator_enable(ctx->vddn);
++		if (ret) {
++			if (ctx->vddp)
++				regulator_disable(ctx->vddp);
++			return dev_err_probe(&ctx->dsi->dev, ret,
++					     "Failed to enable vddn\n");
++		}
++	}
++	if (ctx->vddp || ctx->vddn)
++		msleep(10);
++	return 0;
++}
++
++static void hx83102e_bias_off(struct hx83102e_panel *ctx)
++{
++	/* Vendor display_bias_disable order: negative first, then positive. */
++	if (ctx->vddn)
++		regulator_disable(ctx->vddn);
++	if (ctx->vddp)
++		regulator_disable(ctx->vddp);
++}
++
+ static int hx83102e_prepare(struct drm_panel *panel)
+ {
+ 	struct hx83102e_panel *ctx = to_hx83102e_panel(panel);
++	static const u8 brightness_max[] = { 0x51, 0x0f, 0xff };
+ 	int ret;
+ 
++	/* Vendor lcm_init_power(): DSV +/- to 6.0V, then reset and init. */
++	ret = hx83102e_bias_on(ctx);
++	if (ret)
++		return ret;
++
+ 	/*
+ 	 * Vendor reset sequence: delay 9 ms, high, 5 ms, low, 10 ms, high,
+ 	 * 50 ms. reset-gpios is active-low, so value 0 drives the line high.
+ 	 */
+ 	ret = gpiod_direction_output(ctx->reset, 0);
+ 	if (ret)
+-		return ret;
++		goto err_bias;
+ 	msleep(9);
+ 	gpiod_set_value_cansleep(ctx->reset, 0);
+ 	msleep(5);
+@@ -151,10 +205,19 @@
+ 	msleep(50);
+ 
+ 	ret = hx83102e_send_table(ctx, hx83102e_init, ARRAY_SIZE(hx83102e_init));
+-	if (ret) {
+-		gpiod_set_value_cansleep(ctx->reset, 1);
+-		msleep(120);
+-	}
++	if (ret)
++		goto err_reset;
++	/* Keep panel-side 12-bit brightness at max; MT6370 BLED handles LEDs. */
++	ret = hx83102e_write(ctx, brightness_max, sizeof(brightness_max));
++	if (ret)
++		goto err_reset;
++	return 0;
++
++err_reset:
++	gpiod_set_value_cansleep(ctx->reset, 1);
++	msleep(120);
++err_bias:
++	hx83102e_bias_off(ctx);
+ 	return ret;
+ }
+ 
+@@ -166,6 +229,17 @@
+ 	msleep(10);
+ 	gpiod_set_value_cansleep(ctx->reset, 1);
+ 	msleep(120);
++	hx83102e_bias_off(ctx);
++	return 0;
++}
++
++static int hx83102e_disable(struct drm_panel *panel)
++{
++	struct hx83102e_panel *ctx = to_hx83102e_panel(panel);
++	static const u8 display_off[] = { 0x28 };
++
++	hx83102e_write(ctx, display_off, sizeof(display_off));
++	msleep(20);
+ 	return 0;
+ }
+ 
+@@ -209,6 +283,7 @@
+ static const struct drm_panel_funcs hx83102e_funcs = {
+ 	.prepare = hx83102e_prepare,
+ 	.enable = hx83102e_enable,
++	.disable = hx83102e_disable,
+ 	.unprepare = hx83102e_unprepare,
+ 	.get_modes = hx83102e_get_modes,
+ };
+@@ -228,6 +303,21 @@
+ 	if (IS_ERR(ctx->reset))
+ 		return dev_err_probe(dev, PTR_ERR(ctx->reset), "Cannot get panel reset\n");
+ 
++	ctx->vddp = devm_regulator_get_optional(dev, "vddp");
++	if (IS_ERR(ctx->vddp)) {
++		if (PTR_ERR(ctx->vddp) == -ENODEV)
++			ctx->vddp = NULL;
++		else
++			return dev_err_probe(dev, PTR_ERR(ctx->vddp), "Cannot get vddp supply\n");
++	}
++	ctx->vddn = devm_regulator_get_optional(dev, "vddn");
++	if (IS_ERR(ctx->vddn)) {
++		if (PTR_ERR(ctx->vddn) == -ENODEV)
++			ctx->vddn = NULL;
++		else
++			return dev_err_probe(dev, PTR_ERR(ctx->vddn), "Cannot get vddn supply\n");
++	}
++
+ 	ctx->dsi = dsi;
+ 	ctx->panel.prepare_prev_first = true;
+ 	dsi->lanes = 4;
+--- a/arch/arm64/boot/dts/mediatek/mt6765-samsung-gta7litewifi.dts
++++ b/arch/arm64/boot/dts/mediatek/mt6765-samsung-gta7litewifi.dts
+@@ -10,6 +10,7 @@
+ 
+ /dts-v1/;
+ #include <dt-bindings/gpio/gpio.h>
++#include <dt-bindings/pinctrl/mediatek,mt6765-pinfunc.h>
+ #include "mt6765.dtsi"
+ 
+ / {
+@@ -228,7 +229,12 @@
+ 	panel@0 {
+ 		compatible = "samsung,gta7lite-hx83102e";
+ 		reg = <0>;
++		pinctrl-names = "default";
++		pinctrl-0 = <&lcm_reset_pins>;
+ 		reset-gpios = <&pio 45 GPIO_ACTIVE_LOW>;
++		vddp-supply = <&mt6370_dsvpos_reg>;
++		vddn-supply = <&mt6370_dsvneg_reg>;
++		backlight = <&mt6370_backlight>;
+ 
+ 		port {
+ 			panel_in: endpoint {
+@@ -236,4 +242,127 @@
+ 			};
+ 		};
+ 	};
++};
++
++/*
++ * SM-T220 display power/backlight and MT6370 SubPMIC.
++ * Hardware facts from the stock alpha DTS / vendor LCM:
++ *  - MT6370 on I2C5 (GPIO48 SCL5 / GPIO49 SDA5), 7-bit address 0x34,
++ *    PMU interrupt on GPIO3 (alpha: mt6370,intr_gpio = <&pio 3 0>).
++ *  - Display bias DSV+/- = 6.0 V (vendor lcm_pmic.c default branch), driven
++ *    by MT6370 regulators dsvpos/dsvneg; both regulators enable in lcm_init_power().
++ *  - Backlight WLED = MT6370 BLED, stock chan_en=0x0e, OVP level 3 (29 V),
++ *    OCP level 2 (1.5 A), max brightness 0x5dd (1501). Stock also routes
++ *    GPIO43 DISP_PWM to the BLED PWM input; v17 uses internal DIM2 dimming
++ *    first (no LED PWM consumer yet), so mediatek,bled-pwm-enable is omitted.
++ *  - Panel reset is plain GPIO45 (alpha ot8: gpio_lcd_rst = <&pio 45 0>),
++ *    active-low reset pulse in the vendor LCM.
++ */
++&pio {
++	i2c5_pins: i2c5-pins {
++		pins-bus {
++			pinmux = <PINMUX_GPIO48__FUNC_SCL5>,
++				 <PINMUX_GPIO49__FUNC_SDA5>;
++			bias-pull-up;
++		};
++	};
++
++	mt6370_irq_pins: mt6370-irq-pins {
++		pins-irq {
++			pinmux = <PINMUX_GPIO3__FUNC_GPIO3>;
++			input-enable;
++		};
++	};
++
++	lcm_reset_pins: lcm-reset-pins {
++		pins-reset {
++			pinmux = <PINMUX_GPIO45__FUNC_GPIO45>;
++			output-high;
++		};
++	};
++};
++
++&i2c5 {
++	pinctrl-names = "default";
++	pinctrl-0 = <&i2c5_pins>;
++	/* 100 kHz bring-up speed; T220 stock I2C5 carries no clock-frequency. */
++	clock-frequency = <100000>;
++	status = "okay";
++
++	pmic@34 {
++		compatible = "mediatek,mt6370";
++		reg = <0x34>;
++		wakeup-source;
++		pinctrl-names = "default";
++		pinctrl-0 = <&mt6370_irq_pins>;
++		interrupts-extended = <&pio 3 IRQ_TYPE_LEVEL_LOW>;
++		interrupt-controller;
++		#interrupt-cells = <1>;
++
++		mt6370_adc: adc {
++			compatible = "mediatek,mt6370-adc";
++			#io-channel-cells = <1>;
++		};
++
++		mt6370_backlight: backlight {
++			compatible = "mediatek,mt6370-backlight";
++			max-brightness = <1501>;
++			default-brightness = <256>;
++			mediatek,bled-channel-use = /bits/ 8 <0x0e>;
++			mediatek,bled-ovp-microvolt = <29000000>;
++			mediatek,bled-ocp-microamp = <1500000>;
++			mediatek,bled-ovp-shutdown;
++			mediatek,bled-ocp-shutdown;
++		};
++
++		charger {
++			compatible = "mediatek,mt6370-charger";
++			status = "disabled";
++		};
++
++		indicator {
++			compatible = "mediatek,mt6370-indicator";
++			#address-cells = <1>;
++			#size-cells = <0>;
++			status = "disabled";
++		};
++
++		flashlight {
++			compatible = "mediatek,mt6370-flashlight";
++			#address-cells = <1>;
++			#size-cells = <0>;
++			status = "disabled";
++		};
++
++		tcpc {
++			compatible = "mediatek,mt6370-tcpc";
++			status = "disabled";
++		};
++
++		regulators {
++			mt6370_dsvbst_reg: dsvbst {
++				regulator-name = "mt6370-dsv-vbst";
++				regulator-min-microvolt = <4000000>;
++				regulator-max-microvolt = <6200000>;
++			};
++
++			mt6370_dsvpos_reg: dsvpos {
++				regulator-name = "mt6370-dsv-vpos";
++				regulator-min-microvolt = <4000000>;
++				regulator-max-microvolt = <6000000>;
++			};
++
++			mt6370_dsvneg_reg: dsvneg {
++				regulator-name = "mt6370-dsv-vneg";
++				regulator-min-microvolt = <4000000>;
++				regulator-max-microvolt = <6000000>;
++			};
++
++			mt6370_vibldo_reg: vibldo {
++				regulator-name = "mt6370-vib-ldo";
++				regulator-min-microvolt = <1600000>;
++				regulator-max-microvolt = <4000000>;
++			};
++		};
++	};
+ };

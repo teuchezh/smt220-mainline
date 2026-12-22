@@ -1,0 +1,18 @@
+--- a/arch/arm64/boot/dts/mediatek/mt6765-samsung-gta7litewifi.dts
++++ b/arch/arm64/boot/dts/mediatek/mt6765-samsung-gta7litewifi.dts
+@@ -22,6 +22,7 @@
+ 	};
+ 
+ 	chosen {
++		bootargs = "console=tty0 ignore_loglevel";
+ 		#address-cells = <2>;
+ 		#size-cells = <2>;
+ 		ranges;
+@@ -121,7 +122,6 @@
+ 		};
+ 		framebuffer_reserved: framebuffer@79da0000 {
+ 			reg = <0 0x79da0000 0 0xe60000>;
+-			no-map;
+ 		};
+ 		tee-secmem@7ac00000 {
+ 			reg = <0 0x7ac00000 0 0x400000>;

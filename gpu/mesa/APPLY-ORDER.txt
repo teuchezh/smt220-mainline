@@ -1,0 +1,13 @@
+# Apply oldest first (git am), matching rlf3iii/mesa pvr-ge8320 history.
+# Base: Mesa 27.0.0-devel 01bab9302a6b (parent of d032b4f).
+d032b4fc1fc7.patch
+46781ecc5af8.patch
+6103efbb223f.patch
+4b5973ddf8f0.patch
+7cadc843e01b.patch
+1ff1556dd678.patch
+b0a408292d1e.patch
+23df84409af1.patch
+bd326ddd7b4c.patch
+b90e5cfeceb6.patch
+56a28a47b8fe.patch

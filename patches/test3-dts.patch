@@ -1,0 +1,152 @@
+diff --git a/arch/arm64/boot/dts/mediatek/mt6762g-xiaomi-dandelion.dts b/arch/arm64/boot/dts/mediatek/mt6762g-xiaomi-dandelion.dts
+index c10126866..8a42857c7 100644
+--- a/arch/arm64/boot/dts/mediatek/mt6762g-xiaomi-dandelion.dts
++++ b/arch/arm64/boot/dts/mediatek/mt6762g-xiaomi-dandelion.dts
+@@ -242,7 +242,7 @@ dsi_out: endpoint {
+ };
+ 
+ 
+-&i2c5 {
++&i2c5_bus {
+ 	status = "okay";
+ 
+ 	pinctrl-0 = <&i2c5_pins>;
+diff --git a/arch/arm64/boot/dts/mediatek/mt6765-lenovo-tb-x606f.dts b/arch/arm64/boot/dts/mediatek/mt6765-lenovo-tb-x606f.dts
+index 5fc7bd9a1..64672354f 100644
+--- a/arch/arm64/boot/dts/mediatek/mt6765-lenovo-tb-x606f.dts
++++ b/arch/arm64/boot/dts/mediatek/mt6765-lenovo-tb-x606f.dts
+@@ -733,7 +733,7 @@ light-sensor@53 {
+ 	};
+ };
+ 
+-&i2c5 {
++&i2c5_bus {
+ 	pinctrl-names = "default";
+ 	pinctrl-0 = <&x606f_i2c5_pins>;
+ 	clock-frequency = <400000>;
+diff --git a/arch/arm64/boot/dts/mediatek/mt6765-nokia-roo.dts b/arch/arm64/boot/dts/mediatek/mt6765-nokia-roo.dts
+index 9e4335caa..c2066338f 100644
+--- a/arch/arm64/boot/dts/mediatek/mt6765-nokia-roo.dts
++++ b/arch/arm64/boot/dts/mediatek/mt6765-nokia-roo.dts
+@@ -140,7 +140,7 @@ &cpu7 {
+ //	};
+ //};
+ 
+-&i2c5 {
++&i2c5_bus {
+ 	status = "okay";
+ 
+ 	pinctrl-0 = <&i2c5_pins>;
+diff --git a/arch/arm64/boot/dts/mediatek/mt6765-rabbit-r1.dts b/arch/arm64/boot/dts/mediatek/mt6765-rabbit-r1.dts
+index 233eb0d3f..3cc2e269d 100644
+--- a/arch/arm64/boot/dts/mediatek/mt6765-rabbit-r1.dts
++++ b/arch/arm64/boot/dts/mediatek/mt6765-rabbit-r1.dts
+@@ -29,7 +29,7 @@ / {
+ 
+ 	aliases {
+ 		i2c4 = &i2c4;
+-		i2c5 = &i2c5;
++		i2c5 = &i2c5_bus;
+ 		mmc0 = &mmc0;
+ 	};
+ 
+@@ -1083,7 +1083,7 @@ &keypad {
+ 	status = "okay";
+ };
+ 
+-&i2c5 {
++&i2c5_bus {
+ 	pinctrl-names = "default";
+ 	pinctrl-0 = <&r1_i2c5_pins>;
+ 	/* Keep the stock electrical mode, at standard speed for bring-up. */
+diff --git a/arch/arm64/boot/dts/mediatek/mt6765-samsung-gta7litewifi.dts b/arch/arm64/boot/dts/mediatek/mt6765-samsung-gta7litewifi.dts
+index 6b890fade..6a1502e6a 100644
+--- a/arch/arm64/boot/dts/mediatek/mt6765-samsung-gta7litewifi.dts
++++ b/arch/arm64/boot/dts/mediatek/mt6765-samsung-gta7litewifi.dts
+@@ -446,6 +446,8 @@ lk-dtbo-sink {
+ 		rt9465_slave_chr: rt9465-slave-chr { };
+ 		smart_pa: smart-pa { };
+ 		subpmic_pmu_eint: subpmic-pmu-eint { };
++		/* Stock dtbo[0] also targets &i2c5: keep it away from the real controller. */
++		i2c5: i2c5-sink { };
+ 		tcpc_pd: tcpc-pd { };
+ 	};
+ };
+@@ -697,11 +699,11 @@ &i2c0 {
+ 
+ 
+ 
+-&i2c5 {
++&i2c5_bus {
+ 	pinctrl-names = "default";
+ 	pinctrl-0 = <&x606f_i2c5_pins>;
+-	clock-frequency = <400000>;
+-	/* open-drain mode: every transfer on i2c5 times out with 0 IRQs (see CHARGER notes); i2c0 works in push-pull */
++	/* Standard speed, push-pull: open-drain times out and stock alpha runs GPIO48/49 at 100 kHz. */
++	clock-frequency = <100000>;
+ 	mediatek,use-push-pull;
+ 	status = "okay";
+ 
+@@ -710,7 +712,9 @@ gta7_mt6370: pmic@34 {
+ 		compatible = "mediatek,mt6370";
+ 		reg = <0x34>;
+ 		wakeup-source;
+-		interrupts-extended = <&pio 11 IRQ_TYPE_LEVEL_LOW>;
++		pinctrl-names = "default";
++		pinctrl-0 = <&x606f_mt6370_irq_pins>;
++		interrupts-extended = <&pio 3 IRQ_TYPE_LEVEL_LOW>;
+ 		interrupt-controller;
+ 		#interrupt-cells = <1>;
+ 
+@@ -746,6 +750,8 @@ gta7_otg_vbus: usb-otg-vbus-regulator {
+ 
+ 		tcpc {
+ 			compatible = "mediatek,mt6370-tcpc";
++			pinctrl-names = "default";
++			pinctrl-0 = <&x606f_tcpc_irq_pins>;
+ 			interrupts-extended = <&pio 41 IRQ_TYPE_LEVEL_LOW>;
+ 
+ 			connector {
+@@ -990,6 +996,20 @@ pins {
+ 			bias-pull-up;
+ 		};
+ 	};
++	x606f_mt6370_irq_pins: mt6370-irq-pins {
++		pins-irq {
++			pinmux = <PINMUX_GPIO3__FUNC_GPIO3>;
++			input-enable;
++			bias-pull-up;
++		};
++	};
++	x606f_tcpc_irq_pins: tcpc-irq-pins {
++		pins-irq {
++			pinmux = <PINMUX_GPIO41__FUNC_GPIO41>;
++			input-enable;
++			bias-pull-up;
++		};
++	};
+ 	x606f_aud_mosi_on_pins: aud-mosi-on-pins {
+ 		pins-aud {
+ 			pinmux = <PINMUX_GPIO136__FUNC_AUD_CLK_MOSI>,
+diff --git a/arch/arm64/boot/dts/mediatek/mt6765.dtsi b/arch/arm64/boot/dts/mediatek/mt6765.dtsi
+index 42e502c0f..d5f6c4c94 100644
+--- a/arch/arm64/boot/dts/mediatek/mt6765.dtsi
++++ b/arch/arm64/boot/dts/mediatek/mt6765.dtsi
+@@ -27,7 +27,7 @@ aliases {
+ 		i2c2 = &i2c2;
+ 		i2c3 = &i2c3;
+ 		i2c4 = &i2c4;
+-		i2c5 = &i2c5;
++		i2c5 = &i2c5_bus;
+ 		i2c6 = &i2c6;
+ 		spi0 = &spi0;
+ 		spi1 = &spi1;
+@@ -1088,7 +1088,7 @@ pwm1: pwm@1100e000 {
+ 		};
+ 
+ 
+-		i2c5: i2c@11016000 {
++		i2c5_bus: i2c@11016000 {
+ 			compatible = "mediatek,mt6765-i2c";
+ 			reg = <0 0x11016000 0 0x1000>,
+ 			      <0 0x11000580 0 0x0080>;
