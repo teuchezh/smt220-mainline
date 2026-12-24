@@ -1,0 +1,1865 @@
+diff --git a/arch/arm64/boot/dts/mediatek/mt6762g-xiaomi-dandelion.dts b/arch/arm64/boot/dts/mediatek/mt6762g-xiaomi-dandelion.dts
+index c10126866..8a42857c7 100644
+--- a/arch/arm64/boot/dts/mediatek/mt6762g-xiaomi-dandelion.dts
++++ b/arch/arm64/boot/dts/mediatek/mt6762g-xiaomi-dandelion.dts
+@@ -242,7 +242,7 @@ dsi_out: endpoint {
+ };
+ 
+ 
+-&i2c5 {
++&i2c5_bus {
+ 	status = "okay";
+ 
+ 	pinctrl-0 = <&i2c5_pins>;
+diff --git a/arch/arm64/boot/dts/mediatek/mt6765-lenovo-tb-x606f.dts b/arch/arm64/boot/dts/mediatek/mt6765-lenovo-tb-x606f.dts
+index 5fc7bd9a1..64672354f 100644
+--- a/arch/arm64/boot/dts/mediatek/mt6765-lenovo-tb-x606f.dts
++++ b/arch/arm64/boot/dts/mediatek/mt6765-lenovo-tb-x606f.dts
+@@ -733,7 +733,7 @@ light-sensor@53 {
+ 	};
+ };
+ 
+-&i2c5 {
++&i2c5_bus {
+ 	pinctrl-names = "default";
+ 	pinctrl-0 = <&x606f_i2c5_pins>;
+ 	clock-frequency = <400000>;
+diff --git a/arch/arm64/boot/dts/mediatek/mt6765-nokia-roo.dts b/arch/arm64/boot/dts/mediatek/mt6765-nokia-roo.dts
+index 9e4335caa..c2066338f 100644
+--- a/arch/arm64/boot/dts/mediatek/mt6765-nokia-roo.dts
++++ b/arch/arm64/boot/dts/mediatek/mt6765-nokia-roo.dts
+@@ -140,7 +140,7 @@ &cpu7 {
+ //	};
+ //};
+ 
+-&i2c5 {
++&i2c5_bus {
+ 	status = "okay";
+ 
+ 	pinctrl-0 = <&i2c5_pins>;
+diff --git a/arch/arm64/boot/dts/mediatek/mt6765-rabbit-r1.dts b/arch/arm64/boot/dts/mediatek/mt6765-rabbit-r1.dts
+index 233eb0d3f..3cc2e269d 100644
+--- a/arch/arm64/boot/dts/mediatek/mt6765-rabbit-r1.dts
++++ b/arch/arm64/boot/dts/mediatek/mt6765-rabbit-r1.dts
+@@ -29,7 +29,7 @@ / {
+ 
+ 	aliases {
+ 		i2c4 = &i2c4;
+-		i2c5 = &i2c5;
++		i2c5 = &i2c5_bus;
+ 		mmc0 = &mmc0;
+ 	};
+ 
+@@ -1083,7 +1083,7 @@ &keypad {
+ 	status = "okay";
+ };
+ 
+-&i2c5 {
++&i2c5_bus {
+ 	pinctrl-names = "default";
+ 	pinctrl-0 = <&r1_i2c5_pins>;
+ 	/* Keep the stock electrical mode, at standard speed for bring-up. */
+diff --git a/arch/arm64/boot/dts/mediatek/mt6765-samsung-gta7litewifi.dts b/arch/arm64/boot/dts/mediatek/mt6765-samsung-gta7litewifi.dts
+index 6b890fade..571a2acdb 100644
+--- a/arch/arm64/boot/dts/mediatek/mt6765-samsung-gta7litewifi.dts
++++ b/arch/arm64/boot/dts/mediatek/mt6765-samsung-gta7litewifi.dts
+@@ -31,7 +31,7 @@ chosen: chosen {
+ 		#address-cells = <2>;
+ 		#size-cells = <2>;
+ 		ranges;
+-		bootargs = "console=tty0";
++		bootargs = "console=tty0 clk_ignore_unused";
+ 		kaslr-seed = <0x00 0x00>;
+ 		stdout-path = "serial0:921600n8";
+ 
+@@ -84,6 +84,7 @@ sound {
+ 		compatible = "mediatek,mt6765-mt6357-sound";
+ 		model = "samsung-gta7litewifi";
+ 		mediatek,speaker-amplifier = <&gta7_amp0>, <&gta7_amp1>;
++		mediatek,accdet = <&mt6357_accdet>;
+ 		mediatek,platform = <&afe>;
+ 		pinctrl-names = "default", "aud_mosi_off", "aud_mosi_on",
+ 				"aud_miso_off", "aud_miso_on";
+@@ -231,6 +232,14 @@ opp-2300000000 {
+ 			opp-microvolt = <1200000>;
+ 			turbo-mode;
+ 		};
++
++		/* Overclock beyond the 2.3 GHz turbo OPP, same as Rabbit R1. */
++		opp-2400000000 {
++			opp-hz = /bits/ 64 <2400000000>;
++			required-opps = <&dram_opp_high>;
++			opp-microvolt = <1200000>;
++			turbo-mode;
++		};
+ 	};
+ 
+ 	cluster1_opp: opp-table-cluster1 {
+@@ -379,6 +388,32 @@ scp@10500000 {
+ 	/* Stock LK leds_init() looks up /odm/led@0..6; omit simple-bus so Linux does not probe vendor children. */
+ 	odm: odm { };
+ 
++	/*
++	 * test23 camera identification: one slot powered at a time, controlled
++	 * from userspace via /sys/.../camera-probe/power_state ("off"/"cam0"/"cam1").
++	 */
++	camera-probe {
++		compatible = "gta7,camera-probe";
++		pinctrl-names = "default", "cam0", "cam1";
++		pinctrl-0 = <&gta7_cam_default_pins>;
++		pinctrl-1 = <&gta7_cam0_pins>;
++		pinctrl-2 = <&gta7_cam1_pins>;
++		clocks = <&topckgen CLK_TOP_CAMTG_SEL>,
++			 <&topckgen CLK_TOP_CAMTG1_SEL>;
++		clock-names = "cam0-mclk", "cam1-mclk";
++		assigned-clocks = <&topckgen CLK_TOP_CAMTG_SEL>,
++				  <&topckgen CLK_TOP_CAMTG1_SEL>;
++		assigned-clock-parents = <&topckgen CLK_TOP_USB20_192M_D8>,
++					 <&topckgen CLK_TOP_USB20_192M_D8>;
++		vddio-supply = <&mt6357_vcamio_reg>;
++		vddd-supply = <&mt6357_vcamd_reg>;
++		vdda-supply = <&mt6357_vcama_reg>;
++		afvdd-supply = <&mt6357_vldo28_reg>;
++		cam0-reset-gpios = <&pio 101 GPIO_ACTIVE_HIGH>;
++		cam1-reset-gpios = <&pio 102 GPIO_ACTIVE_HIGH>;
++		pwdn-gpios = <&pio 108 GPIO_ACTIVE_HIGH>;
++	};
++
+ 	/* Stock LK kpd_init_dts() looks up /kp@10010000; omit compatible so Linux ignores it. */
+ 	kp@10010000 {
+ 		mediatek,kpd-sw-pwrkey = <116>;
+@@ -446,6 +481,8 @@ lk-dtbo-sink {
+ 		rt9465_slave_chr: rt9465-slave-chr { };
+ 		smart_pa: smart-pa { };
+ 		subpmic_pmu_eint: subpmic-pmu-eint { };
++		/* Stock dtbo[0] also targets &i2c5: keep it away from the real controller. */
++		i2c5: i2c5-sink { };
+ 		tcpc_pd: tcpc-pd { };
+ 	};
+ };
+@@ -697,11 +734,11 @@ &i2c0 {
+ 
+ 
+ 
+-&i2c5 {
++&i2c5_bus {
+ 	pinctrl-names = "default";
+ 	pinctrl-0 = <&x606f_i2c5_pins>;
+-	clock-frequency = <400000>;
+-	/* open-drain mode: every transfer on i2c5 times out with 0 IRQs (see CHARGER notes); i2c0 works in push-pull */
++	/* Standard speed, push-pull: open-drain times out and stock alpha runs GPIO48/49 at 100 kHz. */
++	clock-frequency = <100000>;
+ 	mediatek,use-push-pull;
+ 	status = "okay";
+ 
+@@ -710,7 +747,9 @@ gta7_mt6370: pmic@34 {
+ 		compatible = "mediatek,mt6370";
+ 		reg = <0x34>;
+ 		wakeup-source;
+-		interrupts-extended = <&pio 11 IRQ_TYPE_LEVEL_LOW>;
++		pinctrl-names = "default";
++		pinctrl-0 = <&x606f_mt6370_irq_pins>;
++		interrupts-extended = <&pio 3 IRQ_TYPE_LEVEL_LOW>;
+ 		interrupt-controller;
+ 		#interrupt-cells = <1>;
+ 
+@@ -746,6 +785,8 @@ gta7_otg_vbus: usb-otg-vbus-regulator {
+ 
+ 		tcpc {
+ 			compatible = "mediatek,mt6370-tcpc";
++			pinctrl-names = "default";
++			pinctrl-0 = <&x606f_tcpc_irq_pins>;
+ 			interrupts-extended = <&pio 41 IRQ_TYPE_LEVEL_LOW>;
+ 
+ 			connector {
+@@ -806,12 +847,48 @@ dram {
+ 	};
+ };
+ 
++/*
++ * EXPERIMENT (not proposed): drive the GE8320 with the upstream powervr
++ * driver instead of MediaTek's DDK. Core clock = MFG_SEL fed by MFGPLL at
++ * 400 MHz (the lowest stock OPP, 650 mV VCORE); MFG then MFG_CORE0 powered
++ * through the power-domain list ("a", "b"), no hardware APM.
++ */
+ &gpu {
+-	vcore-supply = <&mt6357_vcore_reg>;
++	compatible = "img,img-rogue";
++	reg = <0 0x13000000 0 0x80000>;
++	/delete-property/ reg-names;
++	/delete-property/ interrupt-names;
++	clocks = <&topckgen CLK_TOP_MFG_SEL>;
++	clock-names = "core";
++	assigned-clocks = <&topckgen CLK_TOP_MFGPLL>, <&topckgen CLK_TOP_MFG_SEL>;
++	assigned-clock-rates = <400000000>, <0>;
++	assigned-clock-parents = <0>, <&topckgen CLK_TOP_MFGPLL>;
++	/* GPU DVFS: OPP voltage is voted on VCORE through the DVFSRC regulator. */
++	operating-points-v2 = <&gpu_opp>;
+ 	dvfsrc-vcore-supply = <&dvfsrc_vcore>;
++	power-domain-names = "a", "b";
+ 	status = "okay";
+ };
+ 
++/ {
++	gpu_opp: opp-table-gpu {
++		compatible = "operating-points-v2";
++
++		opp-400000000 {
++			opp-hz = /bits/ 64 <400000000>;
++			opp-microvolt = <650000>;
++		};
++		opp-500000000 {
++			opp-hz = /bits/ 64 <500000000>;
++			opp-microvolt = <700000>;
++		};
++		opp-680000000 {
++			opp-hz = /bits/ 64 <680000000>;
++			opp-microvolt = <800000>;
++		};
++	};
++};
++
+ &dsi_phy {
+ 	status = "okay";
+ };
+@@ -826,7 +903,7 @@ dsi_out: endpoint {
+ 	};
+ 
+ 	dsi_panel: panel@0 {
+-		compatible = "samsung,gta7lite-hx83102e-liansi", "himax,hx83102";
++		compatible = "samsung,gta7lite-hx83102e-gx-hsd", "himax,hx83102";
+ 		reg = <0>;
+ 		enable-gpios = <&pio 45 GPIO_ACTIVE_HIGH>;
+ 		pp1800-supply = <&reg_lcm_1v8>;
+@@ -874,6 +951,29 @@ &mmc0 {
+ 	status = "okay";
+ };
+ 
++/*
++ * Headset jack (MT6357 ACCDET).  Values from the stock pmic_accdet node.
++ * Stock uses the PMIC-internal EINT0 (headset-use-ap-eint = 0), so GPIO 9
++ * (the accdet pinmux entry in ot8.dts) is not used here: stock gives GPIO 9
++ * to the Semtech sx932x grip sensor IRQ.
++ */
++&mt6357_pmic {
++	mt6357_accdet: accdet {
++		compatible = "mediatek,mt6357-accdet";
++		accdet-mic-vol = <6>;
++		accdet-mic-mode = <1>;
++		accdet-plugout-debounce = <1>;
++		/* pwm_width pwm_thresh fall_delay rise_delay deb0 deb1 deb3 deb4 */
++		headset-mode-setting = <0x500 0x500 0x1 0x1f0 0x800 0x800 0x20 0x44>;
++		/* <unused mid up down> in mV */
++		headset-three-key-threshold = <0 0x50 0xdc 0x190>;
++		/* <min_3pole max_3pole min_4pole max_4pole bias> in mV */
++		headset-vol-threshold = <0 0x24e 0x24f 0x690 0xa28>;
++		io-channels = <&pmic_adc MT6357_AUXADC_ACCDET>;
++		io-channel-names = "pmic_accdet";
++	};
++};
++
+ &mmc1 {
+ 	pinctrl-names = "default", "state_uhs";
+ 	pinctrl-0 = <&x606f_mmc1_pins>;
+@@ -934,6 +1034,40 @@ pins {
+ 			bias-pull-up;
+ 		};
+ 	};
++	gta7_i2c2_pins: i2c2-pins {
++		pins {
++			pinmux = <PINMUX_GPIO103__FUNC_SCL2>,
++				 <PINMUX_GPIO104__FUNC_SDA2>;
++			input-enable;
++			bias-pull-up;
++		};
++	};
++	gta7_i2c4_pins: i2c4-pins {
++		pins {
++			pinmux = <PINMUX_GPIO105__FUNC_SCL4>,
++				 <PINMUX_GPIO106__FUNC_SDA4>;
++			input-enable;
++			bias-pull-up;
++		};
++	};
++	gta7_cam_default_pins: camera-default-pins {
++		pins-mclk {
++			pinmux = <PINMUX_GPIO99__FUNC_GPIO99>,
++				 <PINMUX_GPIO100__FUNC_GPIO100>;
++		};
++	};
++	gta7_cam0_pins: camera-cam0-pins {
++		pins-mclk {
++			pinmux = <PINMUX_GPIO99__FUNC_CMMCLK0>,
++				 <PINMUX_GPIO100__FUNC_GPIO100>;
++		};
++	};
++	gta7_cam1_pins: camera-cam1-pins {
++		pins-mclk {
++			pinmux = <PINMUX_GPIO99__FUNC_GPIO99>,
++				 <PINMUX_GPIO100__FUNC_CMMCLK1>;
++		};
++	};
+ 	x606f_i2c0_pins: i2c0-pins {
+ 		pins {
+ 			pinmux = <PINMUX_GPIO82__FUNC_SDA0>,
+@@ -948,6 +1082,15 @@ pins-spi {
+ 				 <PINMUX_GPIO26__FUNC_SPI1_A_CSB>,
+ 				 <PINMUX_GPIO27__FUNC_SPI1_A_MO>,
+ 				 <PINMUX_GPIO28__FUNC_SPI1_A_CLK>;
++			bias-pull-up;
++		};
++	};
++	gta7_spi1b_pins: spi1b-pins {
++		pins-spi {
++			pinmux = <PINMUX_GPIO4__FUNC_SPI1_B_MI>,
++				 <PINMUX_GPIO5__FUNC_SPI1_B_CSB>,
++				 <PINMUX_GPIO6__FUNC_SPI1_B_MO>,
++				 <PINMUX_GPIO7__FUNC_SPI1_B_CLK>;
+ 			bias-disable;
+ 		};
+ 	};
+@@ -990,6 +1133,20 @@ pins {
+ 			bias-pull-up;
+ 		};
+ 	};
++	x606f_mt6370_irq_pins: mt6370-irq-pins {
++		pins-irq {
++			pinmux = <PINMUX_GPIO3__FUNC_GPIO3>;
++			input-enable;
++			bias-pull-up;
++		};
++	};
++	x606f_tcpc_irq_pins: tcpc-irq-pins {
++		pins-irq {
++			pinmux = <PINMUX_GPIO41__FUNC_GPIO41>;
++			input-enable;
++			bias-pull-up;
++		};
++	};
+ 	x606f_aud_mosi_on_pins: aud-mosi-on-pins {
+ 		pins-aud {
+ 			pinmux = <PINMUX_GPIO136__FUNC_AUD_CLK_MOSI>,
+@@ -1134,23 +1291,23 @@ pins-clk {
+ 		pins-cd {
+ 			pinmux = <PINMUX_GPIO1__FUNC_GPIO1>;
+ 			input-enable;
+-			bias-pull-down;
++			/* stock ot8.dws GPIO1 (GPIO_SDHC_EINT_PIN): inpull_en, inpull_selhigh = pull-up */
++			bias-pull-up;
+ 		};
+ 	};
+ };
+ 
+ &spi1 {
+-	pinctrl-names = "default";
++	pinctrl-names = "default", "spi1b";
+ 	pinctrl-0 = <&gta7_spi1_pins>;
++	pinctrl-1 = <&gta7_spi1b_pins>;
+ 	mediatek,pad-select = <0>;
+ 	status = "okay";
+ 
+ 	touchscreen@0 {
+-		compatible = "himax,hx83102e-spi";
++		compatible = "focaltech,ft8201ab", "focaltech,fts";
+ 		reg = <0>;
+-		spi-max-frequency = <10000000>;
+-		spi-cpha;
+-		spi-cpol;
++		spi-max-frequency = <6000000>;
+ 		pinctrl-names = "default";
+ 		pinctrl-0 = <&x606f_touch_pins>;
+ 		interrupt-parent = <&pio>;
+@@ -1158,7 +1315,7 @@ touchscreen@0 {
+ 		reset-gpios = <&pio 172 GPIO_ACTIVE_LOW>;
+ 		vdd-supply = <&mt6357_vldo28_reg>;
+ 		panel = <&dsi_panel>;
+-		firmware-name = "Himax_mdt_firmware.bin";
++		firmware-name = "focaltech_ts_fw_inx.bin";
+ 		touchscreen-size-x = <800>;
+ 		touchscreen-size-y = <1340>;
+ 	};
+@@ -1196,6 +1353,104 @@ &i2c6 {
+ 	status = "okay";
+ };
+ 
++&i2c2 {
++	pinctrl-names = "default";
++	pinctrl-0 = <&gta7_i2c2_pins>;
++	clock-frequency = <100000>;
++	status = "okay";
++
++	/* Rear GalaxyCore GC8054 (i2c 0x31, 4-lane MIPI). */
++	camera@31 {
++		compatible = "galaxycore,gc8054";
++		reg = <0x31>;
++
++		port {
++			gc8054_out: endpoint {
++				data-lanes = <1 2 3 4>;
++				link-frequencies = /bits/ 64 <336000000>;
++				remote-endpoint = <&seninf3_csi1_in>;
++			};
++		};
++	};
++};
++
++&i2c4 {
++	pinctrl-names = "default";
++	pinctrl-0 = <&gta7_i2c4_pins>;
++	clock-frequency = <100000>;
++	status = "okay";
++
++	/* Front GalaxyCore GC02M1 (i2c 0x37, 1-lane MIPI on CSI0). */
++	camera@37 {
++		compatible = "galaxycore,gc02m1";
++		reg = <0x37>;
++
++		port {
++			gc02m1_out: endpoint {
++				data-lanes = <1>;
++				link-frequencies = /bits/ 64 <360000000>;
++				remote-endpoint = <&seninf1_csi0_in>;
++			};
++		};
++	};
++};
++
++/*
++ * Front camera MIPI path: CSI0 -> SENINF1 (port 0) -> CAMSV1.
++ * Rear camera MIPI path: CSI1 -> SENINF3 (port 1) -> CAMSV2.
++ * SENINF maps connected inputs in port order to outputs 4, 5, ...
++ */
++&mipi_csi0 {
++	/* PHY driver only supports 4D1C; SENINF enables just the sensor's 1 lane. */
++	status = "okay";
++};
++
++&mipi_csi1 {
++	status = "okay";
++};
++
++&seninf {
++	status = "okay";
++
++	ports {
++		port@0 {
++			reg = <0>;
++
++			seninf1_csi0_in: endpoint {
++				clock-lanes = <2>;
++				data-lanes = <1>;
++				remote-endpoint = <&gc02m1_out>;
++			};
++		};
++
++		port@1 {
++			reg = <1>;
++
++			seninf3_csi1_in: endpoint {
++				clock-lanes = <2>;
++				data-lanes = <1 3 0 4>;
++				remote-endpoint = <&gc8054_out>;
++			};
++		};
++
++		port@5 {
++			reg = <5>;
++
++			seninf_camsv2_endpoint: endpoint {
++				remote-endpoint = <&camsv2_endpoint>;
++			};
++		};
++	};
++};
++
++&camsv1 {
++	status = "okay";
++};
++
++&camsv2 {
++	status = "okay";
++};
++
+ &spi4 {
+ 	pinctrl-names = "default";
+ 	pinctrl-0 = <&x606f_spi4_pins>;
+@@ -1203,7 +1458,7 @@ &spi4 {
+ 	status = "okay";
+ 
+ 	accelerometer@0 {
+-		compatible = "mcube,mc3419";
++		compatible = "st,lis2dw12";
+ 		reg = <0>;
+ 		spi-max-frequency = <1000000>;
+ 		mount-matrix = "1", "0", "0",
+@@ -1219,10 +1474,22 @@ &i2c1 {
+ 	mediatek,use-push-pull;
+ 	status = "okay";
+ 
+-	/* ams TSL2540 ambient light sensor (ID 0xE4 at reg 0x92), driver drivers/iio/light/tsl2540.c */
+-	light-sensor@39 {
+-		compatible = "ams,tsl2540";
+-		reg = <0x39>;
++	/* Uascent MN29005 ambient light sensor (ID 0x88 at reg 0x03). */
++	light-sensor@49 {
++		compatible = "uascent,mn29005";
++		reg = <0x49>;
++	};
++	/*
++	 * Voltafield AF6133E compass (reg 0 reads 0x68; named in the SCP sensor
++	 * hub firmware driver list).  Stock DT has no regulator/reset for it.
++	 */
++	magnetometer@c {
++		compatible = "voltafield,af6133e";
++		reg = <0x0c>;
+ 	};
+-	/* 0x0c also answers (reg 0 = 0x68: Voltafield AF6133E compass, per the SCP firmware's driver list); no driver, unused */
++};
++
++/* test21: enable the MT6765 video codec (R1 /dev/Vcodec + mtk_ion_compat). */
++&vcodec {
++	status = "okay";
+ };
+diff --git a/arch/arm64/boot/dts/mediatek/mt6765.dtsi b/arch/arm64/boot/dts/mediatek/mt6765.dtsi
+index 42e502c0f..1b15512d1 100644
+--- a/arch/arm64/boot/dts/mediatek/mt6765.dtsi
++++ b/arch/arm64/boot/dts/mediatek/mt6765.dtsi
+@@ -27,7 +27,7 @@ aliases {
+ 		i2c2 = &i2c2;
+ 		i2c3 = &i2c3;
+ 		i2c4 = &i2c4;
+-		i2c5 = &i2c5;
++		i2c5 = &i2c5_bus;
+ 		i2c6 = &i2c6;
+ 		spi0 = &spi0;
+ 		spi1 = &spi1;
+@@ -1088,7 +1088,7 @@ pwm1: pwm@1100e000 {
+ 		};
+ 
+ 
+-		i2c5: i2c@11016000 {
++		i2c5_bus: i2c@11016000 {
+ 			compatible = "mediatek,mt6765-i2c";
+ 			reg = <0 0x11016000 0 0x1000>,
+ 			      <0 0x11000580 0 0x0080>;
+@@ -1185,6 +1185,18 @@ mipi_csi0: mipi-csi0@11c10000 {
+ 			status = "disabled";
+ 		};
+ 
++		/* CSI1A at 0x11c12000, CSI1B at 0x11c13000, D-PHY only */
++		mipi_csi1: mipi-csi1@11c12000 {
++			compatible = "mediatek,mt6765-csi-rx";
++			reg = <0 0x11c12000 0 0x2000>;
++			num-lanes = <4>;
++			phy-type = <PHY_TYPE_DPHY>;
++			#phy-cells = <0>;
++			clocks = <&apmixed CLK_APMIXED_MIPIC0_26M>,
++				 <&apmixed CLK_APMIXED_MIPIC1_26M>;
++			status = "disabled";
++		};
++
+ 		/* CSI2A at 0x11c14000, CSI2B at 0x11c15000, D-PHY only */
+ 		mipi_csi2: mipi-csi2@11c14000 {
+ 			compatible = "mediatek,mt6765-csi-rx";
+@@ -1525,8 +1537,9 @@ seninf: seninf@1a040000 {
+ 			assigned-clocks = <&topckgen CLK_TOP_SENINF_SEL>;
+ 			assigned-clock-parents = <&topckgen CLK_TOP_UNIVPLL1_D2>;
+ 			power-domains = <&spm MT6765_POWER_DOMAIN_CAM>;
+-			phys = <&mipi_csi0 PHY_TYPE_DPHY>, <&mipi_csi2>;
+-			phy-names = "csi0", "csi2";
++			phys = <&mipi_csi0 PHY_TYPE_DPHY>, <&mipi_csi1>,
++			       <&mipi_csi2>;
++			phy-names = "csi0", "csi1", "csi2";
+ 			status = "disabled";
+ 
+ 			ports {
+@@ -1610,5 +1623,34 @@ camsv1_endpoint: endpoint {
+ 				};
+ 			};
+ 		};
++
++		camsv2: camsv@1a051000 {
++			compatible = "mediatek,mt6765-camsv";
++			reg = <0 0x1a051000 0 0x1000>;
++			interrupts = <GIC_SPI 244 IRQ_TYPE_LEVEL_LOW>;
++			clocks = <&camsys CLK_CAM>,
++				 <&camsys CLK_CAMTG>,
++				 <&camsys CLK_CAMSV0>,
++				 <&camsys CLK_CAMSV1>,
++				 <&camsys CLK_CAMSV2>;
++			clock-names = "cam", "camtg", "camsv0", "camsv1", "camsv2";
++			mediatek,larb = <&smi_larb3>;
++			iommus = <&iommu M4U_PORT_CAM_SOC1>;
++			power-domains = <&spm MT6765_POWER_DOMAIN_CAM>;
++			status = "disabled";
++
++			ports {
++				#address-cells = <1>;
++				#size-cells = <0>;
++
++				port@0 {
++					reg = <0>;
++
++					camsv2_endpoint: endpoint {
++						remote-endpoint = <&seninf_camsv2_endpoint>;
++					};
++				};
++			};
++		};
+ 	};
+ };
+diff --git a/drivers/clk/mediatek/clk-mt6765.c b/drivers/clk/mediatek/clk-mt6765.c
+index 53273945d..314e92654 100644
+--- a/drivers/clk/mediatek/clk-mt6765.c
++++ b/drivers/clk/mediatek/clk-mt6765.c
+@@ -380,9 +380,9 @@ static const struct mtk_mux top_muxes[] = {
+ 			CLK_CFG_0_SET, CLK_CFG_0_CLR, 24, 3, 31,
+ 			CLK_CFG_UPDATE, 3),
+ 	/* CLK_CFG_1 */
+-	MUX_GATE_CLR_SET_UPD(CLK_TOP_MFG_SEL, "mfg_sel", mfg_parents, CLK_CFG_1,
+-			CLK_CFG_1_SET, CLK_CFG_1_CLR, 0, 2, 7,
+-			CLK_CFG_UPDATE, 4),
++	MUX_GATE_CLR_SET_UPD_FLAGS(CLK_TOP_MFG_SEL, "mfg_sel", mfg_parents,
++			CLK_CFG_1, CLK_CFG_1_SET, CLK_CFG_1_CLR, 0, 2, 7,
++			CLK_CFG_UPDATE, 4, CLK_SET_RATE_PARENT),
+ 	MUX_GATE_CLR_SET_UPD(CLK_TOP_ATB_SEL, "atb_sel", atb_parents, CLK_CFG_1,
+ 			CLK_CFG_1_SET, CLK_CFG_1_CLR, 8, 2, 15,
+ 			CLK_CFG_UPDATE, 5),
+diff --git a/drivers/gpu/drm/imagination/Kconfig b/drivers/gpu/drm/imagination/Kconfig
+index 1fd4c635c..b9c5f3d3e 100644
+--- a/drivers/gpu/drm/imagination/Kconfig
++++ b/drivers/gpu/drm/imagination/Kconfig
+@@ -7,6 +7,7 @@ config DRM_POWERVR
+ 	depends on DRM
+ 	depends on MMU
+ 	depends on PM
++	depends on PM_DEVFREQ
+ 	depends on POWER_SEQUENCING || !POWER_SEQUENCING
+ 	select DRM_EXEC
+ 	select DRM_GEM_SHMEM_HELPER
+diff --git a/drivers/gpu/drm/imagination/Makefile b/drivers/gpu/drm/imagination/Makefile
+index a5c5e386f..a3520b48a 100644
+--- a/drivers/gpu/drm/imagination/Makefile
++++ b/drivers/gpu/drm/imagination/Makefile
+@@ -7,6 +7,7 @@ powervr-y := \
+ 	pvr_context.o \
+ 	pvr_device.o \
+ 	pvr_device_info.o \
++	pvr_devfreq.o \
+ 	pvr_drv.o \
+ 	pvr_dump.o \
+ 	pvr_free_list.o \
+diff --git a/drivers/gpu/drm/imagination/pvr_context.c b/drivers/gpu/drm/imagination/pvr_context.c
+index 406e0758e..0264c6534 100644
+--- a/drivers/gpu/drm/imagination/pvr_context.c
++++ b/drivers/gpu/drm/imagination/pvr_context.c
+@@ -427,6 +427,13 @@ pvr_context_destroy(struct pvr_file *pvr_file, u32 handle)
+ 	/* Make sure nothing can be queued to the queues after that point. */
+ 	pvr_context_kill_queues(ctx);
+ 
++	/*
++	 * The VM holds the fences of the context's jobs, which hold the
++	 * context: drop those of the completed jobs, so that the context is
++	 * freed once its last reference goes.
++	 */
++	pvr_vm_prune_job_fences(ctx->vm_ctx);
++
+ 	/* Release the reference held by the handle set. */
+ 	pvr_context_put(ctx);
+ 
+diff --git a/drivers/gpu/drm/imagination/pvr_device.h b/drivers/gpu/drm/imagination/pvr_device.h
+index d51c57cf9..1e4fd4829 100644
+--- a/drivers/gpu/drm/imagination/pvr_device.h
++++ b/drivers/gpu/drm/imagination/pvr_device.h
+@@ -132,6 +132,12 @@ struct pvr_device {
+ 	 */
+ 	struct clk *core_clk;
+ 
++	/** @vcore_vote: Optional DVFSRC VCORE vote regulator for GPU OPPs. */
++	struct regulator *vcore_vote;
++
++	/** @vcore_vote_failed: DVFSRC VCORE vote failed once; skip further votes. */
++	bool vcore_vote_failed;
++
+ 	/**
+ 	 * @sys_clk: Optional system bus clock.
+ 	 *
+diff --git a/drivers/gpu/drm/imagination/pvr_drv.c b/drivers/gpu/drm/imagination/pvr_drv.c
+index 5c965ef02..729d55233 100644
+--- a/drivers/gpu/drm/imagination/pvr_drv.c
++++ b/drivers/gpu/drm/imagination/pvr_drv.c
+@@ -3,6 +3,7 @@
+ 
+ #include "pvr_context.h"
+ #include "pvr_debugfs.h"
++#include "pvr_devfreq.h"
+ #include "pvr_device.h"
+ #include "pvr_drv.h"
+ #include "pvr_free_list.h"
+@@ -1439,6 +1440,8 @@ pvr_probe(struct platform_device *plat_dev)
+ 	if (err)
+ 		goto err_watchdog_fini;
+ 
++	pvr_devfreq_init(pvr_dev);
++
+ 	err = drm_dev_register(drm_dev, 0);
+ 	if (err)
+ 		goto err_device_fini;
+@@ -1516,6 +1519,12 @@ static const struct of_device_id dt_match[] = {
+ MODULE_DEVICE_TABLE(of, dt_match);
+ 
+ static const struct dev_pm_ops pvr_pm_ops = {
++	/*
++	 * System sleep goes through the runtime PM callbacks, so that the
++	 * firmware is stopped and the GPU powered down properly before the
++	 * power domain goes off, and brought back up on resume.
++	 */
++	SYSTEM_SLEEP_PM_OPS(pm_runtime_force_suspend, pm_runtime_force_resume)
+ 	RUNTIME_PM_OPS(pvr_power_device_suspend, pvr_power_device_resume, pvr_power_device_idle)
+ };
+ 
+diff --git a/drivers/gpu/drm/imagination/pvr_hwrt.c b/drivers/gpu/drm/imagination/pvr_hwrt.c
+index 05c68c78d..b34d2a170 100644
+--- a/drivers/gpu/drm/imagination/pvr_hwrt.c
++++ b/drivers/gpu/drm/imagination/pvr_hwrt.c
+@@ -254,20 +254,31 @@ hwrt_init_common_fw_structure(struct pvr_file *pvr_file,
+ 		if (WARN_ON(err))
+ 			return err;
+ 
+-		WARN_ON(parameter_format != 2);
+-
+-		/*
+-		 * Set up 16 macrotiles with a multiple of 2x2 tiles per macrotile, which is
+-		 * aligned to a tile group.
+-		 */
+-		info.mtile_x[0] = DIV_ROUND_UP(info.num_tiles_x, 8) * 2;
+-		info.mtile_y[0] = DIV_ROUND_UP(info.num_tiles_y, 8) * 2;
++		if (parameter_format == 1) {
++			/*
++			 * One macrotile covering the whole render target, as the
++			 * vendor driver sets up for Series 8XE cores.
++			 */
++			info.mtile_x[0] = info.num_tiles_x;
++			info.mtile_y[0] = info.num_tiles_y;
++			info.tile_max_x = info.num_tiles_x - 1;
++			info.tile_max_y = info.num_tiles_y - 1;
++		} else {
++			WARN_ON(parameter_format != 2);
++
++			/*
++			 * Set up 16 macrotiles with a multiple of 2x2 tiles per
++			 * macrotile, which is aligned to a tile group.
++			 */
++			info.mtile_x[0] = DIV_ROUND_UP(info.num_tiles_x, 8) * 2;
++			info.mtile_y[0] = DIV_ROUND_UP(info.num_tiles_y, 8) * 2;
++			info.tile_max_x = round_up(info.num_tiles_x, 2) - 1;
++			info.tile_max_y = round_up(info.num_tiles_y, 2) - 1;
++		}
+ 		info.mtile_x[1] = 0;
+ 		info.mtile_y[1] = 0;
+ 		info.mtile_x[2] = 0;
+ 		info.mtile_y[2] = 0;
+-		info.tile_max_x = round_up(info.num_tiles_x, 2) - 1;
+-		info.tile_max_y = round_up(info.num_tiles_y, 2) - 1;
+ 	} else {
+ 		/* Set up 16 macrotiles with a multiple of 4x4 tiles per macrotile. */
+ 		info.mtile_x[0] = round_up(DIV_ROUND_UP(info.num_tiles_x, 4), 4);
+diff --git a/drivers/gpu/drm/imagination/pvr_job.c b/drivers/gpu/drm/imagination/pvr_job.c
+index b8a58d817..58989dc29 100644
+--- a/drivers/gpu/drm/imagination/pvr_job.c
++++ b/drivers/gpu/drm/imagination/pvr_job.c
+@@ -15,6 +15,7 @@
+ #include "pvr_stream_defs.h"
+ #include "pvr_sync.h"
+ #include "pvr_trace.h"
++#include "pvr_vm.h"
+ 
+ #include <drm/drm_exec.h>
+ #include <drm/drm_gem.h>
+@@ -552,6 +553,14 @@ jobs_lock_all_objs(struct drm_exec *exec, struct pvr_job_data *job_data,
+ 		if (err)
+ 			return err;
+ 
++		/*
++		 * The VM tracks its jobs, see pvr_vm_add_job_fence(). The jobs
++		 * of a submission may share a VM, so reserve a slot for each.
++		 */
++		err = pvr_vm_prepare_job_resv(job->ctx->vm_ctx, exec, job_count);
++		if (err)
++			return err;
++
+ 		if (job->hwrt) {
+ 			err = prepare_fw_obj_resv(exec,
+ 						  job->hwrt->fw_obj);
+@@ -581,6 +590,8 @@ prepare_job_resvs_for_each(struct drm_exec *exec, struct pvr_job_data *job_data,
+ static void
+ update_job_resvs(struct pvr_job *job)
+ {
++	pvr_vm_add_job_fence(job->ctx->vm_ctx, &job->base.s_fence->finished);
++
+ 	if (job->hwrt) {
+ 		enum dma_resv_usage usage = job->type == DRM_PVR_JOB_TYPE_GEOMETRY ?
+ 					    DMA_RESV_USAGE_WRITE : DMA_RESV_USAGE_READ;
+diff --git a/drivers/gpu/drm/imagination/pvr_vm.c b/drivers/gpu/drm/imagination/pvr_vm.c
+index cbdd15ed7..adae0dfad 100644
+--- a/drivers/gpu/drm/imagination/pvr_vm.c
++++ b/drivers/gpu/drm/imagination/pvr_vm.c
+@@ -17,6 +17,8 @@
+ 
+ #include <linux/bug.h>
+ #include <linux/container_of.h>
++#include <linux/dma-fence.h>
++#include <linux/dma-resv.h>
+ #include <linux/err.h>
+ #include <linux/errno.h>
+ #include <linux/gfp_types.h>
+@@ -877,16 +879,121 @@ pvr_vm_unmap(struct pvr_vm_context *vm_ctx, u64 device_addr, u64 size)
+ 	return err;
+ }
+ 
++/*
++ * Upper bound for pvr_vm_unmap_all() to wait for jobs still using the VM: the
++ * job timeout of the queues (2 * MAX_DEADLINE_MS in pvr_queue.c), after which
++ * the scheduler's timeout handler has dealt with a hung job.
++ */
++#define PVR_VM_JOB_WAIT_TIMEOUT_MS	60000
++
++/**
++ * pvr_vm_prepare_job_resv() - Lock the VM reservation object for a job
++ * submission and reserve slots for its fences.
++ * @vm_ctx: VM context the jobs run in.
++ * @exec: drm_exec context of the submission.
++ * @num_fences: Number of job fences the submission may add to the VM.
++ *
++ * Returns: 0 on success, or a negative error code from drm_exec.
++ */
++int
++pvr_vm_prepare_job_resv(struct pvr_vm_context *vm_ctx, struct drm_exec *exec,
++			unsigned int num_fences)
++{
++	return drm_gpuvm_prepare_vm(&vm_ctx->gpuvm_mgr, exec, num_fences);
++}
++
++/**
++ * pvr_vm_add_job_fence() - Track a job's finished fence in the VM.
++ * @vm_ctx: VM context the job runs in.
++ * @fence: The job's finished fence.
++ *
++ * The fence goes into the VM reservation object with BOOKKEEP usage, which
++ * no implicit synchronisation looks at; pvr_vm_unmap_all() waits on it so
++ * that mappings are not removed under a job that is still running.
++ * pvr_vm_prepare_job_resv() must have been called in the same submission.
++ */
++void
++pvr_vm_add_job_fence(struct pvr_vm_context *vm_ctx, struct dma_fence *fence)
++{
++	dma_resv_add_fence(drm_gpuvm_resv(&vm_ctx->gpuvm_mgr), fence,
++			   DMA_RESV_USAGE_BOOKKEEP);
++}
++
++/*
++ * A job's finished fence keeps its hardware fence, and with it the job's
++ * context, alive, while the context holds a reference on the VM context.
++ * A fence left in the VM reservation object therefore keeps its context and
++ * the VM context alive until it is replaced. dma_resv_add_fence() replaces a
++ * signalled fence when the next job is added, but a destroyed context gets
++ * no more jobs: replace its fences with the signalled stub fence instead.
++ */
++static void
++pvr_vm_drop_job_fences(struct pvr_vm_context *vm_ctx, bool signaled_only)
++{
++	struct dma_resv *resv = drm_gpuvm_resv(&vm_ctx->gpuvm_mgr);
++	struct dma_fence *stub = dma_fence_get_stub();
++	struct dma_resv_iter cursor;
++	struct dma_fence *fence;
++
++	dma_resv_lock(resv, NULL);
++	dma_resv_for_each_fence(&cursor, resv, DMA_RESV_USAGE_BOOKKEEP, fence) {
++		if (fence == stub)
++			continue;
++		if (signaled_only && !dma_fence_is_signaled(fence))
++			continue;
++		dma_resv_replace_fences(resv, fence->context, stub,
++					DMA_RESV_USAGE_BOOKKEEP);
++	}
++	dma_resv_unlock(resv);
++	dma_fence_put(stub);
++}
++
++/**
++ * pvr_vm_prune_job_fences() - Stop tracking the finished jobs of a VM context.
++ * @vm_ctx: Target VM context.
++ *
++ * Called when a context is destroyed, so that the fences of its completed
++ * jobs no longer keep it alive. Fences of jobs that are still running stay,
++ * so that pvr_vm_unmap_all() still waits for them; they are dropped by the
++ * next prune or by pvr_vm_unmap_all().
++ */
++void
++pvr_vm_prune_job_fences(struct pvr_vm_context *vm_ctx)
++{
++	pvr_vm_drop_job_fences(vm_ctx, true);
++}
++
+ /**
+  * pvr_vm_unmap_all() - Unmap all mappings associated with a VM context.
+  * @vm_ctx: Target VM context.
+  *
+  * This function ensures that no mappings are left dangling by unmapping them
+  * all in order of ascending device-virtual address.
++ *
++ * Jobs submitted on the VM may still be running, e.g. when a file is closed
++ * mid-frame (pvr_destroy_contexts_for_file()): wait for them first, otherwise
++ * they page-fault, which the firmware reports as a guilty lockup and the GPU
++ * is reset for every context.
++ *
++ * The wait is uninterruptible on purpose: the typical caller is the release
++ * of the file of a process killed by a signal, where an interruptible wait
++ * would return at once. Running jobs normally finish within a frame; a hung
++ * one is ended by the scheduler's timeout handler, which bounds the wait.
+  */
+ void
+ pvr_vm_unmap_all(struct pvr_vm_context *vm_ctx)
+ {
++	long ret;
++
++	ret = dma_resv_wait_timeout(drm_gpuvm_resv(&vm_ctx->gpuvm_mgr),
++				    DMA_RESV_USAGE_BOOKKEEP, false,
++				    msecs_to_jiffies(PVR_VM_JOB_WAIT_TIMEOUT_MS));
++	if (!ret)
++		drm_warn(from_pvr_device(vm_ctx->pvr_dev),
++			 "Unmapping a VM with jobs still running\n");
++
++	pvr_vm_drop_job_fences(vm_ctx, false);
++
+ 	mutex_lock(&vm_ctx->lock);
+ 
+ 	for (;;) {
+diff --git a/drivers/gpu/drm/imagination/pvr_vm.h b/drivers/gpu/drm/imagination/pvr_vm.h
+index b0528dffa..effccc0ac 100644
+--- a/drivers/gpu/drm/imagination/pvr_vm.h
++++ b/drivers/gpu/drm/imagination/pvr_vm.h
+@@ -25,6 +25,7 @@ struct drm_pvr_ioctl_get_heap_info_args;
+ 
+ /* Forward declaration from <drm/drm_exec.h> */
+ struct drm_exec;
++struct dma_fence;
+ 
+ /* Functions defined in pvr_vm.c */
+ 
+@@ -44,6 +45,12 @@ int pvr_vm_unmap_obj(struct pvr_vm_context *vm_ctx,
+ int pvr_vm_unmap(struct pvr_vm_context *vm_ctx, u64 device_addr, u64 size);
+ void pvr_vm_unmap_all(struct pvr_vm_context *vm_ctx);
+ 
++int pvr_vm_prepare_job_resv(struct pvr_vm_context *vm_ctx,
++			    struct drm_exec *exec, unsigned int num_fences);
++void pvr_vm_add_job_fence(struct pvr_vm_context *vm_ctx,
++			  struct dma_fence *fence);
++void pvr_vm_prune_job_fences(struct pvr_vm_context *vm_ctx);
++
+ dma_addr_t pvr_vm_get_page_table_root_addr(struct pvr_vm_context *vm_ctx);
+ struct dma_resv *pvr_vm_get_dma_resv(struct pvr_vm_context *vm_ctx);
+ 
+diff --git a/drivers/gpu/drm/panel/panel-himax-hx83102.c b/drivers/gpu/drm/panel/panel-himax-hx83102.c
+index 91415b21c..a0244f445 100644
+--- a/drivers/gpu/drm/panel/panel-himax-hx83102.c
++++ b/drivers/gpu/drm/panel/panel-himax-hx83102.c
+@@ -1231,6 +1231,101 @@ static const struct hx83102_panel_desc gta7lite_hx83102e_liansi_desc = {
+ 	.init = gta7lite_hx83102e_liansi_init,
+ };
+ 
++
++/*
++ * Samsung Galaxy Tab A7 Lite (SM-T220), LCM hx83102e_gx_hsd_incell_vdo (GX/HSD).
++ * Init table and video timings from the vendor driver
++ * (rabbit-r1/notes/t220-panel-hx83102e_gx_hsd_incell_vdo.c): 800x1340,
++ * 4 lanes, RGB888, sync-pulse VDO, PLL 260 MHz, h 12/20/20, v 4/32/212.
++ * Brightness is programmed to max before locking extension commands; the
++ * MT6370 BLED then controls the LEDs.
++ */
++static int gta7lite_hx83102e_gx_hsd_init(struct hx83102 *ctx)
++{
++	struct mipi_dsi_multi_context dsi_ctx = { .dsi = ctx->dsi };
++
++	msleep(50);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xb9, 0x83, 0x10, 0x2e);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xe9, 0xcd);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xbb, 0x01);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xe9, 0x00);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xd1, 0x67, 0x0c, 0xff, 0x05);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xb1, 0x10, 0xfa, 0xaf, 0xaf, 0x30, 0x30, 0xb1, 0x4d, 0x2f, 0x36, 0x36, 0x36, 0x36, 0x22, 0x21, 0x15, 0x00);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xb2, 0x00, 0x20, 0x35, 0x3c, 0x00, 0x22, 0xd4, 0x4b, 0x00, 0x00, 0x00, 0x00, 0x15, 0x20, 0x57, 0x00);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xb4, 0x10, 0x10, 0x01, 0x01, 0x88, 0x88, 0x68, 0x50, 0x01, 0x8f, 0x01, 0x58, 0x00, 0xff, 0x00, 0xff);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xd2, 0x30, 0x30);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xbf, 0xfc, 0x85, 0x80, 0x9c, 0x36, 0x00, 0x04);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xd3, 0x00, 0x00, 0x00, 0x00, 0x3c, 0x3d, 0x00, 0x00, 0x00, 0x27, 0x27, 0x22, 0x0f, 0x23, 0x23, 0x04, 0x00, 0x32, 0x10, 0x22, 0x00, 0x22, 0x32, 0x15, 0x62, 0x05, 0x62, 0x32, 0x10, 0x08, 0x00, 0x00, 0x00, 0x00, 0x2b, 0x50, 0xb6, 0xc8, 0x2c, 0x4f, 0xb6, 0xc8, 0x0f);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xe0, 0x00, 0x06, 0x0e, 0x14, 0x1c, 0x2e, 0x47, 0x4f, 0x57, 0x53, 0x6d, 0x73, 0x78, 0x88, 0x88, 0x93, 0x9e, 0xb2, 0xb1, 0x57, 0x5e, 0x68, 0x7a, 0x00, 0x06, 0x0e, 0x14, 0x1c, 0x2e, 0x47, 0x4f, 0x57, 0x53, 0x6d, 0x73, 0x78, 0x88, 0x88, 0x93, 0x9e, 0xb2, 0xb1, 0x57, 0x5e, 0x68, 0x7a);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xbd, 0x01);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xcb, 0x80, 0x36, 0x12, 0x16, 0xc0, 0x28, 0x40, 0x84, 0x22);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xd3, 0x01, 0x00, 0xfc, 0x00, 0x00, 0x11, 0x10, 0x00, 0x0a, 0x00, 0x01);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xbd, 0x02);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xb4, 0x4e, 0x00, 0x33, 0x11, 0x33, 0x88);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xbf, 0xf2, 0x00, 0x02);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xbd, 0x00);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xc0, 0x23, 0x23, 0x22, 0x11, 0xa2, 0x10, 0x00, 0x80, 0x00, 0x00, 0x08, 0x00, 0x63, 0x63);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xd5, 0x18, 0x18, 0x18, 0x18, 0x18, 0x18, 0x18, 0x18, 0x18, 0x18, 0x19, 0x19, 0x18, 0x18, 0x1a, 0x1a, 0x1b, 0x1b, 0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x20, 0x21, 0x24, 0x25, 0x18, 0x18, 0x18, 0x18, 0x18, 0x18, 0x18, 0x18, 0x18, 0x18, 0x18, 0x18, 0x18, 0x18);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xd6, 0x18, 0x18, 0x18, 0x18, 0x18, 0x18, 0x18, 0x18, 0x18, 0x18, 0x18, 0x18, 0x19, 0x19, 0x1a, 0x1a, 0x1b, 0x1b, 0x03, 0x02, 0x01, 0x00, 0x07, 0x06, 0x05, 0x04, 0x25, 0x24, 0x21, 0x20, 0x18, 0x18, 0x18, 0x18, 0x18, 0x18, 0x18, 0x18, 0x18, 0x18, 0x18, 0x18, 0x18, 0x18);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xd0, 0x07, 0x04, 0x05);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xe7, 0x12, 0x13, 0x02, 0x02, 0x55, 0x00, 0x0e, 0x0e, 0x00, 0x26, 0x29, 0x72, 0x1c, 0x72, 0x01, 0x27, 0x00, 0x00, 0x00, 0x00, 0x17, 0x00, 0x68);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xbd, 0x01);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xe7, 0x01, 0x30, 0x01, 0x94, 0x0d, 0xb5, 0x0e);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xbd, 0x02);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xe7, 0xff, 0x01, 0xfd, 0x01, 0x00, 0x00, 0x22, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x81, 0x00, 0x02, 0x40);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xbd, 0x02);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xd8, 0xff, 0xff, 0xff, 0xff, 0xff, 0xf0, 0xff, 0xff, 0xff, 0xff, 0xff, 0xf0);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xbd, 0x00);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xcc, 0x02);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xba, 0x70, 0x23, 0xa8, 0x83, 0xf2, 0x80, 0xc0, 0x0d);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xbd, 0x03);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xb2, 0x80);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xbd, 0x00);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xc8, 0x00, 0x04, 0x04, 0x00, 0x00, 0x82);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x11);
++	msleep(70);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x29);
++	msleep(20);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x51, 0x0f, 0xff);
++	msleep(5);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xc9, 0x00, 0x0d, 0xf0, 0x00);
++	msleep(5);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x53, 0x2c);
++	msleep(5);
++	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xb9, 0x00, 0x00, 0x00);
++
++	return dsi_ctx.accum_err;
++}
++
++static const struct drm_display_mode gta7lite_hx83102e_gx_hsd_mode = {
++	/*
++	 * This tablet reports LCM_PANEL:ft8201ab_dt_qunchuang_inx_vdo_fhdplus2408
++	 * (vendor ft8201ab_dt_qunchuang_inx_vdo_fhdplus2408.c):
++	 * PLL_CLOCK 251 MHz -> pixel clock 83.667 MHz, hsa/hbp/hfp 6/8/7,
++	 * vsa/vbp/vfp 8/8/248.  DRM uses front porch before sync, back porch
++	 * after sync: hsync_start=+hfp, hsync_end=+hsync, htotal=+hbp, etc.
++	 */
++	.clock = 83667,
++	.hdisplay = 800,
++	.hsync_start = 800 + 7,
++	.hsync_end = 800 + 7 + 6,
++	.htotal = 800 + 7 + 6 + 8,
++	.vdisplay = 1340,
++	.vsync_start = 1340 + 248,
++	.vsync_end = 1340 + 248 + 8,
++	.vtotal = 1340 + 248 + 8 + 8,
++	.type = DRM_MODE_TYPE_DRIVER | DRM_MODE_TYPE_PREFERRED,
++};
++
++static const struct hx83102_panel_desc gta7lite_hx83102e_gx_hsd_desc = {
++	.modes = &gta7lite_hx83102e_gx_hsd_mode,
++	.size = {
++		.width_mm = 108,
++		.height_mm = 172,
++	},
++	.init = gta7lite_hx83102e_gx_hsd_init,
++};
++
+ static int hx83102_enable(struct drm_panel *panel)
+ {
+ 	msleep(130);
+@@ -1546,6 +1641,9 @@ static const struct of_device_id hx83102_of_match[] = {
+ 	{ .compatible = "samsung,gta7lite-hx83102e-liansi",
+ 	  .data = &gta7lite_hx83102e_liansi_desc
+ 	},
++	{ .compatible = "samsung,gta7lite-hx83102e-gx-hsd",
++	  .data = &gta7lite_hx83102e_gx_hsd_desc
++	},
+ 	{ /* sentinel */ }
+ };
+ MODULE_DEVICE_TABLE(of, hx83102_of_match);
+diff --git a/drivers/iio/light/Kconfig b/drivers/iio/light/Kconfig
+index a6d41fb5a..884ca4060 100644
+--- a/drivers/iio/light/Kconfig
++++ b/drivers/iio/light/Kconfig
+@@ -637,6 +637,13 @@ config TSL2540
+ 	help
+ 	  Polled driver for the ams TSL2540 (Samsung Galaxy Tab A7 Lite).
+ 
++config MN29005
++	tristate "Uascent MN29005 ambient light sensor"
++	depends on I2C
++	help
++	  Polled driver for the Uascent MN29005 ambient light sensor
++	  (Samsung Galaxy Tab A7 Lite).
++
+ config TSL2583
+ 	tristate "TAOS TSL2580, TSL2581 and TSL2583 light-to-digital converters"
+ 	depends on I2C
+diff --git a/drivers/iio/light/Makefile b/drivers/iio/light/Makefile
+index a96500ff7..724c9ddf2 100644
+--- a/drivers/iio/light/Makefile
++++ b/drivers/iio/light/Makefile
+@@ -59,6 +59,7 @@ obj-$(CONFIG_TCS3414)		+= tcs3414.o
+ obj-$(CONFIG_TCS3472)		+= tcs3472.o
+ obj-$(CONFIG_SENSORS_TSL2563)	+= tsl2563.o
+ obj-$(CONFIG_TSL2540)		+= tsl2540.o
++obj-$(CONFIG_MN29005)		+= mn29005.o
+ obj-$(CONFIG_TSL2583)		+= tsl2583.o
+ obj-$(CONFIG_TSL2591)		+= tsl2591.o
+ obj-$(CONFIG_TSL2772)		+= tsl2772.o
+diff --git a/drivers/iio/magnetometer/Kconfig b/drivers/iio/magnetometer/Kconfig
+index d359003b2..4f7b5241a 100644
+--- a/drivers/iio/magnetometer/Kconfig
++++ b/drivers/iio/magnetometer/Kconfig
+@@ -6,6 +6,18 @@
+ 
+ menu "Magnetometer sensors"
+ 
++config AF6133E
++	tristate "Voltafield AF6133E 3-Axis Magnetometer"
++	depends on I2C
++	select REGMAP_I2C
++	help
++	  Say yes here to build support for the Voltafield AF6133E I2C
++	  3-axis magnetometer, as found in the Samsung Galaxy Tab A7 Lite
++	  Wi-Fi (SM-T220). Readings are raw and uncalibrated.
++
++	  To compile this driver as a module, choose M here: the module
++	  will be called af6133e.
++
+ config AF8133J
+ 	tristate "Voltafield AF8133J 3-Axis Magnetometer"
+ 	depends on I2C
+diff --git a/drivers/iio/magnetometer/Makefile b/drivers/iio/magnetometer/Makefile
+index 8f2205975..be8508e65 100644
+--- a/drivers/iio/magnetometer/Makefile
++++ b/drivers/iio/magnetometer/Makefile
+@@ -4,6 +4,7 @@
+ #
+ 
+ # When adding new entries keep the list in alphabetical order
++obj-$(CONFIG_AF6133E)	+= af6133e.o
+ obj-$(CONFIG_AF8133J)	+= af8133j.o
+ obj-$(CONFIG_AK8974)	+= ak8974.o
+ obj-$(CONFIG_AK8975)	+= ak8975.o
+diff --git a/drivers/input/touchscreen/Kconfig b/drivers/input/touchscreen/Kconfig
+index 91812e450..c2d9bad36 100644
+--- a/drivers/input/touchscreen/Kconfig
++++ b/drivers/input/touchscreen/Kconfig
+@@ -1448,4 +1448,16 @@ config TOUCHSCREEN_HIMAX_HX83102E_SPI
+ 	  To compile this driver as a module, choose M here: the
+ 	  module will be called himax_hx83102e_spi.
+ 
++config TOUCHSCREEN_FOCALTECH_FT8201AB_SPI
++	tristate "FocalTech FT8201AB SPI touchscreen driver"
++	depends on SPI
++	select FW_LOADER
++	help
++	  Say Y here for the FocalTech FT8201AB in-cell touchscreen on
++	  SPI (Samsung Galaxy Tab A7 Lite). The firmware is downloaded
++	  into the controller PRAM on probe.
++
++	  To compile this driver as a module, choose M here: the
++	  module will be called focaltech_ft8201ab_spi.
++
+ endif
+diff --git a/drivers/input/touchscreen/Makefile b/drivers/input/touchscreen/Makefile
+index 50efbd8ea..d11230078 100644
+--- a/drivers/input/touchscreen/Makefile
++++ b/drivers/input/touchscreen/Makefile
+@@ -122,3 +122,4 @@ obj-$(CONFIG_TOUCHSCREEN_IQS7211)	+= iqs7211.o
+ obj-$(CONFIG_TOUCHSCREEN_ZINITIX)	+= zinitix.o
+ obj-$(CONFIG_TOUCHSCREEN_HIMAX_HX83112B)	+= himax_hx83112b.o
+ obj-$(CONFIG_TOUCHSCREEN_HIMAX_HX83102E_SPI)	+= himax_hx83102e_spi.o
++obj-$(CONFIG_TOUCHSCREEN_FOCALTECH_FT8201AB_SPI) += focaltech_ft8201ab_spi.o
+diff --git a/drivers/input/touchscreen/himax_hx83102e_spi.c b/drivers/input/touchscreen/himax_hx83102e_spi.c
+index 463a78dc6..69e1cbbc5 100644
+--- a/drivers/input/touchscreen/himax_hx83102e_spi.c
++++ b/drivers/input/touchscreen/himax_hx83102e_spi.c
+@@ -22,6 +22,7 @@
+ #include <linux/mutex.h>
+ #include <linux/of.h>
+ #include <linux/regulator/consumer.h>
++#include <linux/pinctrl/consumer.h>
+ #include <linux/slab.h>
+ #include <linux/spi/spi.h>
+ #include <linux/unaligned.h>
+@@ -67,7 +68,7 @@
+ #define HX_CFG_TABLE_DEFAULT	0x10000
+ #define HX_DSRAM_SIZE		0x8000
+ 
+-#define HX_CHUNK		4096
++#define HX_CHUNK		24
+ #define HX_BUF_SIZE		(HX_CHUNK + 16)
+ 
+ #define HX_MAX_POINTS		10
+@@ -240,6 +241,19 @@ static void hx_pin_reset(struct hx_ts *ts, unsigned int low_ms, unsigned int hig
+ 	msleep(high_ms);
+ }
+ 
++static void hx_power_reset(struct hx_ts *ts)
++{
++	/* Match vendor power-on: physical high 20 ms, low 20 ms, high 20 ms */
++	gpiod_set_value_cansleep(ts->rst, 0);
++	msleep(20);
++	gpiod_set_value_cansleep(ts->rst, 1);
++	msleep(20);
++	gpiod_set_value_cansleep(ts->rst, 0);
++	msleep(20);
++	hx_pin_reset(ts, 5, 5);
++	msleep(30);
++}
++
+ /* stop the firmware and enter safe mode */
+ static int hx_sense_off(struct hx_ts *ts)
+ {
+@@ -249,7 +263,9 @@ static int hx_sense_off(struct hx_ts *ts)
+ 	ret = hx_reg_write32(ts, HX_REG_CTRL_FW, 0xa5);
+ 	if (ret)
+ 		return ret;
+-	usleep_range(10000, 11000);
++	usleep_range(15000, 20000);
++	if (!hx_reg_read32(ts, HX_REG_CENTRAL_STATE, &val))
++		dev_info(ts->dev, "post-A5 state=%#010x\n", val);
+ 
+ 	for (i = 0; i < 6; i++) {
+ 		ret = hx_bus_write8(ts, HX_CMD_PSW_LB, 0x27);
+@@ -367,7 +383,7 @@ static int hx_download(struct hx_ts *ts)
+ 		top = max(top, addr + size);
+ 	}
+ 	cfg_size = ALIGN(top - base, 16);
+-	if (top <= base || cfg_size > HX_DSRAM_SIZE || cfg_size > HX_CHUNK)
++	if (top <= base || cfg_size > HX_DSRAM_SIZE)
+ 		return -EINVAL;
+ 
+ 	cfg = kzalloc(cfg_size, GFP_KERNEL);
+@@ -398,7 +414,7 @@ static int hx_download(struct hx_ts *ts)
+ 	}
+ 
+ 	for (try = 0; try < 3; try++) {
+-		ret = hx_reg_write(ts, base, cfg, cfg_size);
++		ret = hx_mem_write(ts, base, cfg, cfg_size);
+ 		if (ret)
+ 			goto out;
+ 		ret = hx_hw_crc(ts, base, cfg_size, &crc);
+@@ -474,10 +490,11 @@ static int hx_start(struct hx_ts *ts)
+ 	u32 val = 0, ver = 0, cfg = 0, vendor = 0, res = 0, edge = 0;
+ 	int i, ret;
+ 
+-	hx_pin_reset(ts, 5, 5);
++	hx_power_reset(ts);
+ 	ret = hx_bus_read(ts, HX_CMD_CONTI, &knock, 1);
+ 	if (ret)
+ 		return ret;
++	dev_info(ts->dev, "knock=%#04x\n", knock);
+ 
+ 	ret = hx_sense_off(ts);
+ 	if (ret)
+@@ -773,7 +790,7 @@ static int hx_probe(struct spi_device *spi)
+ 	if (error)
+ 		return dev_err_probe(dev, error, "Failed to enable vdd\n");
+ 
+-	ts->rst = devm_gpiod_get(dev, "reset", GPIOD_OUT_HIGH);
++	ts->rst = devm_gpiod_get(dev, "reset", GPIOD_OUT_LOW);
+ 	if (IS_ERR(ts->rst))
+ 		return dev_err_probe(dev, PTR_ERR(ts->rst), "Failed to get reset GPIO\n");
+ 
+diff --git a/drivers/media/i2c/Kconfig b/drivers/media/i2c/Kconfig
+index 5c52007f9..1b857ac63 100644
+--- a/drivers/media/i2c/Kconfig
++++ b/drivers/media/i2c/Kconfig
+@@ -100,6 +100,26 @@ config VIDEO_GC08A3
+ 	  To compile this driver as a module, choose M here: the
+ 	  module will be called gc08a3.
+ 
++config VIDEO_GC02M1
++	tristate "GalaxyCore gc02m1 sensor support"
++	select V4L2_CCI_I2C
++	help
++	  This is a Video4Linux2 sensor driver for the GalaxyCore gc02m1
++	  camera.
++
++	  To compile this driver as a module, choose M here: the
++	  module will be called gc02m1.
++
++config VIDEO_GC8054
++	tristate "GalaxyCore gc8054 sensor support"
++	select V4L2_CCI_I2C
++	help
++	  This is a Video4Linux2 sensor driver for the GalaxyCore gc8054
++	  camera.
++
++	  To compile this driver as a module, choose M here: the
++	  module will be called gc8054.
++
+ config VIDEO_GC2145
+ 	select V4L2_CCI_I2C
+ 	tristate "GalaxyCore GC2145 sensor support"
+diff --git a/drivers/media/i2c/Makefile b/drivers/media/i2c/Makefile
+index d04bd5724..63b17aa28 100644
+--- a/drivers/media/i2c/Makefile
++++ b/drivers/media/i2c/Makefile
+@@ -41,6 +41,8 @@ obj-$(CONFIG_VIDEO_GC0308) += gc0308.o
+ obj-$(CONFIG_VIDEO_GC0310) += gc0310.o
+ obj-$(CONFIG_VIDEO_GC05A2) += gc05a2.o
+ obj-$(CONFIG_VIDEO_GC08A3) += gc08a3.o
++obj-$(CONFIG_VIDEO_GC02M1) += gc02m1.o
++obj-$(CONFIG_VIDEO_GC8054) += gc8054.o
+ obj-$(CONFIG_VIDEO_GC2145) += gc2145.o
+ obj-$(CONFIG_VIDEO_HI556) += hi556.o
+ obj-$(CONFIG_VIDEO_HI846) += hi846.o
+diff --git a/drivers/media/platform/mediatek/isp/mtk_seninf.c b/drivers/media/platform/mediatek/isp/mtk_seninf.c
+index b36d12f03..d7fed63a4 100644
+--- a/drivers/media/platform/mediatek/isp/mtk_seninf.c
++++ b/drivers/media/platform/mediatek/isp/mtk_seninf.c
+@@ -55,6 +55,11 @@ module_param(cam_mux_broadcast, bool, 0644);
+ MODULE_PARM_DESC(cam_mux_broadcast,
+ 		 "Route the active MUX to all CAM MUX outputs (bring-up aid)");
+ 
++/* Bring-up aid: override the CSI-2 lane map from debugfs at stream start. */
++static u32 seninf_ovr_enable;
++static u32 seninf_ovr_clock = 2;
++static u32 seninf_ovr_lane[4] = { 1, 3, 0, 4 };
++
+ #define MTK_CSI_MAX_LANES 4
+ 
+ /* Port number in the device tree. */
+@@ -467,6 +472,26 @@ static void __mtk_seninf_mux_update(struct mtk_seninf_mux *mux, u32 reg,
+  * MUX and thus no output CAM MUX crossbar switch.
+  */
+ 
++static void mtk_seninf_apply_lane_override(struct mtk_seninf *priv)
++{
++	unsigned int i, j;
++
++	if (!seninf_ovr_enable)
++		return;
++	if (seninf_ovr_clock > 4)
++		return;
++	for (i = 0; i < priv->conf->nb_inputs; i++) {
++		struct mtk_seninf_input *input = &priv->inputs[i];
++
++		if (!input->phy)
++			continue;
++		input->bus.clock_lane = seninf_ovr_clock;
++		input->bus.num_data_lanes = 4;
++		for (j = 0; j < 4; j++)
++			input->bus.data_lanes[j] = seninf_ovr_lane[j];
++	}
++}
++
+ static void mtk_seninf_csi2_setup_phy(struct mtk_seninf *priv)
+ {
+ 	/* CSI0 */
+@@ -787,6 +812,8 @@ static void mtk_seninf_start(struct mtk_seninf *priv,
+ 			    struct mtk_seninf_input *input,
+ 			    struct mtk_seninf_mux *mux)
+ {
++	mtk_seninf_apply_lane_override(priv);
++	mtk_seninf_csi2_setup_phy(priv);
+ 	phy_power_on(input->phy);
+ 
+ 	mtk_seninf_input_setup_csi2_rx(input);
+@@ -1451,6 +1478,7 @@ static int seninf_pm_resume(struct device *dev)
+ 		return ret;
+ 	}
+ 
++	mtk_seninf_apply_lane_override(priv);
+ 	mtk_seninf_csi2_setup_phy(priv);
+ 
+ 	return 0;
+@@ -1626,6 +1654,18 @@ static int seninf_probe(struct platform_device *pdev)
+ 	priv->debugfs = debugfs_create_dir(dev_name(dev), NULL);
+ 	debugfs_create_file("regs", 0400, priv->debugfs, priv,
+ 			    &mtk_seninf_regs_fops);
++	debugfs_create_u32("ovr_enable", 0600, priv->debugfs,
++			   &seninf_ovr_enable);
++	debugfs_create_u32("ovr_clock", 0600, priv->debugfs,
++			   &seninf_ovr_clock);
++	debugfs_create_u32("ovr_lane0", 0600, priv->debugfs,
++			   &seninf_ovr_lane[0]);
++	debugfs_create_u32("ovr_lane1", 0600, priv->debugfs,
++			   &seninf_ovr_lane[1]);
++	debugfs_create_u32("ovr_lane2", 0600, priv->debugfs,
++			   &seninf_ovr_lane[2]);
++	debugfs_create_u32("ovr_lane3", 0600, priv->debugfs,
++			   &seninf_ovr_lane[3]);
+ 
+ 	return 0;
+ }
+diff --git a/drivers/mfd/mt6397-core.c b/drivers/mfd/mt6397-core.c
+index a1a320d0c..27459abeb 100644
+--- a/drivers/mfd/mt6397-core.c
++++ b/drivers/mfd/mt6397-core.c
+@@ -85,6 +85,11 @@ static const struct resource mt6359_keys_resources[] = {
+ 	DEFINE_RES_IRQ_NAMED(MT6359_IRQ_HOMEKEY_R, "homekey_r"),
+ };
+ 
++static const struct resource mt6357_accdet_resources[] = {
++	DEFINE_RES_IRQ_NAMED(MT6357_IRQ_ACCDET, "accdet_irq"),
++	DEFINE_RES_IRQ_NAMED(MT6357_IRQ_ACCDET_EINT0, "accdet_eint0"),
++};
++
+ static const struct resource mt6359_accdet_resources[] = {
+ 	DEFINE_RES_IRQ_NAMED(MT6359_IRQ_ACCDET, "accdet_irq"),
+ 	DEFINE_RES_IRQ_NAMED(MT6359_IRQ_ACCDET_EINT0, "accdet_eint0"),
+@@ -184,6 +189,11 @@ static const struct mfd_cell mt6357_devs[] = {
+ 	}, {
+ 		.name = "mt6357-sound",
+ 		.of_compatible = "mediatek,mt6357-sound"
++	}, {
++		.name = "mt6357-accdet",
++		.num_resources = ARRAY_SIZE(mt6357_accdet_resources),
++		.resources = mt6357_accdet_resources,
++		.of_compatible = "mediatek,mt6357-accdet",
+ 	}, {
+ 		.name = "mt6357-keys",
+ 		.num_resources = ARRAY_SIZE(mt6357_keys_resources),
+diff --git a/drivers/misc/Kconfig b/drivers/misc/Kconfig
+index d9d33546f..20046aaae 100644
+--- a/drivers/misc/Kconfig
++++ b/drivers/misc/Kconfig
+@@ -580,6 +580,19 @@ config MS35774
+ 	  To compile this driver as a module, choose M here: the module
+ 	  will be called ms35774.
+ 
++config GTA7_CAMERA_PROBE
++	tristate "SM-T220 camera slot power/MCLK/reset probe control"
++	depends on GPIOLIB && REGULATOR && COMMON_CLK && PINCTRL
++	depends on OF || COMPILE_TEST
++	help
++	  Minimal regulators, MCLK and reset/PDN GPIO sequencing for the two
++	  camera slots on the Samsung Galaxy Tab A7 Lite (SM-T220), exposed
++	  through a power_state sysfs attribute so userspace can identify the
++	  fitted sensors over i2c2/i2c4 before mainline has sensor drivers.
++
++	  To compile this driver as a module, choose M here: the module
++	  will be called gta7-camera-probe.
++
+ source "drivers/misc/c2port/Kconfig"
+ source "drivers/misc/eeprom/Kconfig"
+ source "drivers/misc/cb710/Kconfig"
+diff --git a/drivers/misc/Makefile b/drivers/misc/Makefile
+index c0f9f0a33..08690a793 100644
+--- a/drivers/misc/Makefile
++++ b/drivers/misc/Makefile
+@@ -65,6 +65,7 @@ obj-$(CONFIG_TPS6594_PFSM)	+= tps6594-pfsm.o
+ obj-$(CONFIG_NSM)		+= nsm.o
+ obj-$(CONFIG_MARVELL_CN10K_DPI)	+= mrvl_cn10k_dpi.o
+ obj-$(CONFIG_MS35774)		+= ms35774.o
++obj-$(CONFIG_GTA7_CAMERA_PROBE)	+= gta7-camera-probe.o
+ lan966x-pci-objs		:= lan966x_pci.o
+ lan966x-pci-objs		+= lan966x_pci.dtbo.o
+ obj-$(CONFIG_MCHP_LAN966X_PCI)	+= lan966x-pci.o
+diff --git a/drivers/pmdomain/mediatek/mt6765-pm-domains.h b/drivers/pmdomain/mediatek/mt6765-pm-domains.h
+index 1d45af689..aef32d9e1 100644
+--- a/drivers/pmdomain/mediatek/mt6765-pm-domains.h
++++ b/drivers/pmdomain/mediatek/mt6765-pm-domains.h
+@@ -55,7 +55,13 @@ static const struct scpsys_domain_data scpsys_domain_data_mt6765[] = {
+ 		.pwr_sta2nd_offs = MT6765_PWR_STATUS_2ND,
+ 		.sram_pdn_bits = 0,
+ 		.sram_pdn_ack_bits = 0,
+-		.caps = MTK_SCPD_KEEP_DEFAULT_OFF,
++		/*
++		 * Not KEEP_DEFAULT_OFF: the bootloader can leave CONN powered on
++		 * with INFRA_TOPAXI_PROTECTEN bits 13/14/16/18 still set. Run
++		 * scpsys_power_on() once at probe to release that bus protection;
++		 * a runtime resume of an already-on genpd skips power_on and
++		 * CONSYS then refuses to be accessed.
++		 */
+ 		/*
+ 		 * Same steps as the vendor clk-mt6765-pg.c. The vendor code
+ 		 * never waits for the INFRA_TOPAXI_PROTECTEN_1 bit 18 ack, so
+diff --git a/drivers/soc/mediatek/mtk-dvfsrc.c b/drivers/soc/mediatek/mtk-dvfsrc.c
+index 2018d28b0..7f18d9fb6 100644
+--- a/drivers/soc/mediatek/mtk-dvfsrc.c
++++ b/drivers/soc/mediatek/mtk-dvfsrc.c
+@@ -23,6 +23,12 @@
+ #define DVFSRC_V1_LEVEL_TARGET_LEVEL	GENMASK(15, 0)
+ #define DVFSRC_TGT_LEVEL_IDLE		0x00
+ #define DVFSRC_V1_LEVEL_CURRENT_LEVEL	GENMASK(31, 16)
++/*
++ * MT6765 puts the two 10-bit one-hot level fields 10 bits apart:
++ * TARGET_LEVEL is bits [9:0], CURRENT_LEVEL is bits [29:20].
++ * Reading CURRENT from [31:16] shifts the one-hot bit left by 4.
++ */
++#define DVFSRC_V1_LEVEL_CURRENT_LEVEL_MT6765	GENMASK(29, 20)
+ 
+ #define DVFSRC_V4_LEVEL_TARGET_LEVEL	GENMASK(15, 8)
+ #define DVFSRC_V4_LEVEL_TARGET_PRESENT	BIT(16)
+@@ -222,6 +228,14 @@ static bool dvfsrc_is_idle(struct mtk_dvfsrc *dvfsrc)
+ {
+ 	if (!dvfsrc->dvd->get_target_level)
+ 		return true;
++	/*
++	 * MT6765 legacy SPM leaves a non-zero (one-hot) target in
++	 * DVFSRC_LEVEL after handling a request, so the generic target == 0
++	 * check times out on every request. Completion is confirmed by the
++	 * wait_for_*_level callbacks on the CURRENT field instead.
++	 */
++	if (of_device_is_compatible(dvfsrc->dev->of_node, "mediatek,mt6765-dvfsrc"))
++		return true;
+ 
+ 	return dvfsrc->dvd->get_target_level(dvfsrc) == DVFSRC_TGT_LEVEL_IDLE;
+ }
+@@ -906,7 +920,8 @@ static const struct dvfsrc_opp_desc dvfsrc_opp_mt6765_desc[] = {
+ 
+ static u32 dvfsrc_get_current_level_mt6765(struct mtk_dvfsrc *dvfsrc)
+ {
+-	u32 bit = dvfsrc_get_current_level_v1(dvfsrc);
++	u32 val = dvfsrc_readl(dvfsrc, DVFSRC_LEVEL);
++	u32 bit = ffs(FIELD_GET(DVFSRC_V1_LEVEL_CURRENT_LEVEL_MT6765, val)) - 1;
+ 	u32 i;
+ 
+ 	for (i = 0; i < ARRAY_SIZE(dvfsrc_level_bits_mt6765); i++)
+@@ -918,12 +933,11 @@ static u32 dvfsrc_get_current_level_mt6765(struct mtk_dvfsrc *dvfsrc)
+ 
+ static const struct dvfsrc_soc_data mt6765_data = {
+ 	/*
+-	 * The SPM firmware switches the DRAM here, and from the lowest level it
+-	 * took over 1 ms now and then (the LEVEL register reads no bit until it
+-	 * is done): the request failed though the level came, and with it the
+-	 * GPU's VCORE vote.
++	 * The SPM firmware switches the DRAM/VCORE gear here; on this MT6765
++	 * the transition takes tens of ms (measured up to ~180 ms), during
++	 * which the LEVEL register can read transient/invalid values.
+ 	 */
+-	.poll_timeout_us = 10000,
++	.poll_timeout_us = 250000,
+ 	.opps_desc = dvfsrc_opp_mt6765_desc,
+ 	.num_opps_desc = ARRAY_SIZE(dvfsrc_opp_mt6765_desc),
+ 	.regs = dvfsrc_mt8183_regs,
+diff --git a/drivers/staging/mtk-connectivity/gen4m/os/linux/gl_cfg80211.c b/drivers/staging/mtk-connectivity/gen4m/os/linux/gl_cfg80211.c
+index d92999719..2e7846828 100644
+--- a/drivers/staging/mtk-connectivity/gen4m/os/linux/gl_cfg80211.c
++++ b/drivers/staging/mtk-connectivity/gen4m/os/linux/gl_cfg80211.c
+@@ -6256,6 +6256,8 @@ int mtk_cfg80211_suspend(struct wiphy *wiphy,
+ 			&prGlueInfo->prAdapter->ulSuspendFlag);
+ 		if (prGlueInfo->prAdapter->u4HostStatusEmiOffset)
+ 			kalSetSuspendFlagToEMI(prGlueInfo->prAdapter, TRUE);
++		/* Only a configured WoWLAN may wake the system */
++		glBusIrqWake(prGlueInfo, wow ? TRUE : FALSE);
+ 	}
+ end:
+ 	kalHaltUnlock();
+@@ -6295,6 +6297,7 @@ int mtk_cfg80211_resume(struct wiphy *wiphy)
+ 
+ 	clear_bit(SUSPEND_FLAG_CLEAR_WHEN_RESUME,
+ 		  &prAdapter->ulSuspendFlag);
++	glBusIrqWake(prGlueInfo, FALSE);
+ 
+ 	rStatus = kalIoctl(prGlueInfo,
+ 			wlanoidIndicateBssInfo,
+diff --git a/drivers/staging/mtk-connectivity/gen4m/os/linux/gl_init.c b/drivers/staging/mtk-connectivity/gen4m/os/linux/gl_init.c
+index a451fb130..8bd0a2e04 100644
+--- a/drivers/staging/mtk-connectivity/gen4m/os/linux/gl_init.c
++++ b/drivers/staging/mtk-connectivity/gen4m/os/linux/gl_init.c
+@@ -5656,6 +5656,16 @@ static int32_t wlanProbe(void *pvData, void *pvDriverData)
+ 	struct mt66xx_hif_driver_data *prHifDriverData;
+ #endif
+ 
++	/*
++	 * initWlan() snapshots gConEmiPhyBase at module init, but the WMT
++	 * platform probe may run later and populate it. Refresh here, after
++	 * WMT is up, so wlanDownloadEMISection() sees the reserved window.
++	 */
++	if (gConEmiPhyBase) {
++		gConEmiPhyBaseFinal = gConEmiPhyBase;
++		gConEmiSizeFinal = gConEmiSize;
++	}
++
+ #if CFG_MTK_MDDP_SUPPORT
+ 	mddpNotifyWifiOnStart();
+ #endif
+diff --git a/drivers/staging/mtk-connectivity/gen4m/os/linux/hif/axi/axi.c b/drivers/staging/mtk-connectivity/gen4m/os/linux/hif/axi/axi.c
+index 36f254b02..9ee6e03b2 100644
+--- a/drivers/staging/mtk-connectivity/gen4m/os/linux/hif/axi/axi.c
++++ b/drivers/staging/mtk-connectivity/gen4m/os/linux/hif/axi/axi.c
+@@ -1164,7 +1164,7 @@ int32_t glBusSetIrq(void *pvData, void *pfnIsr, void *pvCookie)
+ #ifdef CONFIG_OF
+ 	struct device_node *node = NULL;
+ #endif
+-	int ret = 0, en_wake_ret = 0;
++	int ret = 0;
+ 
+ 	ASSERT(pvData);
+ 	if (!pvData)
+@@ -1206,10 +1206,12 @@ int32_t glBusSetIrq(void *pvData, void *pfnIsr, void *pvCookie)
+ 				prHifInfo->u4IrqId, ret);
+ 		goto exit;
+ 	}
+-	en_wake_ret = enable_irq_wake(prHifInfo->u4IrqId);
+-	if (en_wake_ret)
+-		DBGLOG(INIT, INFO, "enable_irq_wake(%u) ERROR(%d)\n",
+-				prHifInfo->u4IrqId, en_wake_ret);
++	/*
++	 * The IRQ is deliberately NOT armed as a system wake source here: with
++	 * no WoWLAN configured, any Wi-Fi traffic would abort or cut short
++	 * s2idle. glBusIrqWake() arms it from cfg80211 suspend when a WoWLAN
++	 * configuration is present.
++	 */
+ #if (CFG_SUPPORT_CONNINFRA == 1)
+ 	ret = request_threaded_irq(prHifInfo->u4IrqId_1,
+ 		mtk_sw_int_top_handler,
+@@ -1222,17 +1224,29 @@ int32_t glBusSetIrq(void *pvData, void *pfnIsr, void *pvCookie)
+ 				prHifInfo->u4IrqId_1, ret);
+ 		goto exit;
+ 	}
+-
+-	en_wake_ret = enable_irq_wake(prHifInfo->u4IrqId_1);
+-	if (en_wake_ret)
+-		DBGLOG(INIT, INFO, "enable_irq_wake(%u) ERROR(%d)\n",
+-				prHifInfo->u4IrqId_1, en_wake_ret);
+ #endif
+ 
+ exit:
+ 	return ret;
+ }
+ 
++/* Arm/disarm the Wi-Fi IRQ as a system wake source (WoWLAN only). */
++void glBusIrqWake(struct GLUE_INFO *prGlueInfo, u_int8_t fgEnable)
++{
++	struct GL_HIF_INFO *prHifInfo;
++
++	if (!prGlueInfo)
++		return;
++	prHifInfo = &prGlueInfo->rHifInfo;
++	if (fgEnable == prHifInfo->fgIrqWakeArmed)
++		return;
++	if (fgEnable)
++		enable_irq_wake(prHifInfo->u4IrqId);
++	else
++		disable_irq_wake(prHifInfo->u4IrqId);
++	prHifInfo->fgIrqWakeArmed = fgEnable;
++}
++
+ /*----------------------------------------------------------------------------*/
+ /*!
+  * \brief Stop bus interrupt operation and disable interrupt handling for os.
+diff --git a/drivers/staging/mtk-connectivity/gen4m/os/linux/hif/axi/include/hif.h b/drivers/staging/mtk-connectivity/gen4m/os/linux/hif/axi/include/hif.h
+index 3be7b14a2..b2e2913d8 100644
+--- a/drivers/staging/mtk-connectivity/gen4m/os/linux/hif/axi/include/hif.h
++++ b/drivers/staging/mtk-connectivity/gen4m/os/linux/hif/axi/include/hif.h
+@@ -179,6 +179,7 @@ struct GL_HIF_INFO {
+ #if (CFG_SUPPORT_CONNINFRA == 1)
+ 	uint32_t u4IrqId_1;
+ #endif
++	u_int8_t fgIrqWakeArmed;
+ 	int32_t u4HifCnt;
+ 
+ 	/* AXI MMIO Base Address, all access will use */
+@@ -432,6 +433,7 @@ u_int8_t glBusInit(void *pvData);
+ 
+ void glBusRelease(void *pData);
+ 
++void glBusIrqWake(struct GLUE_INFO *prGlueInfo, u_int8_t fgEnable);
+ int32_t glBusSetIrq(void *pvData, void *pfnIsr, void *pvCookie);
+ 
+ void glBusFreeIrq(void *pvData, void *pvCookie);
+diff --git a/drivers/staging/mtk-connectivity/wmt/common_main/linux/wmt_autolaunch.c b/drivers/staging/mtk-connectivity/wmt/common_main/linux/wmt_autolaunch.c
+index afcf95d8b..b73e9f2ec 100644
+--- a/drivers/staging/mtk-connectivity/wmt/common_main/linux/wmt_autolaunch.c
++++ b/drivers/staging/mtk-connectivity/wmt/common_main/linux/wmt_autolaunch.c
+@@ -27,6 +27,7 @@
+ #include <linux/mutex.h>
+ #include <linux/sysfs.h>
+ #include <linux/string.h>
++#include <linux/workqueue.h>
+ 
+ #include "osal_typedef.h"
+ #include "osal.h"
+@@ -305,6 +306,21 @@ static INT32 wmt_klaunch_start_locked(VOID)
+  */
+ static void (*wmt_klaunch_ready_cb)(void);
+ 
++static void wmt_klaunch_ready_work_fn(struct work_struct *work)
++{
++	void (*cb)(void);
++
++	mutex_lock(&wmt_klaunch_lock);
++	cb = wmt_klaunch_ready_cb;
++	wmt_klaunch_ready_cb = NULL;
++	mutex_unlock(&wmt_klaunch_lock);
++
++	if (cb)
++		cb();
++}
++
++static DECLARE_DELAYED_WORK(wmt_klaunch_ready_work, wmt_klaunch_ready_work_fn);
++
+ void wmt_klaunch_on_ready(void (*cb)(void))
+ {
+ 	bool now;
+@@ -319,25 +335,34 @@ void wmt_klaunch_on_ready(void (*cb)(void))
+ }
+ EXPORT_SYMBOL_GPL(wmt_klaunch_on_ready);
+ 
++static bool wmt_klaunch_initcall_done;
++
+ INT32 wmt_klaunch_start(VOID)
+ {
+-	void (*cb)(void) = NULL;
+ 	INT32 ret;
+ 
++	/*
++	 * wmt_detect calls this from its driver init, before the Wi-Fi/BT/GPS
++	 * function drivers have probed. Defer bring-up to userspace
++	 * (wmt_drv.launch=1), after all device initcalls and probes completed.
++	 */
++	if (!wmt_klaunch_initcall_done)
++		return 0;
++
+ 	mutex_lock(&wmt_klaunch_lock);
+ 	ret = wmt_klaunch_start_locked();
+-	if (wmt_klaunch_done) {
+-		cb = wmt_klaunch_ready_cb;
+-		wmt_klaunch_ready_cb = NULL;
+-	}
++	/*
++	 * Defer the BT HCI registration until Wi-Fi has had time to power
++	 * the chip on and probe; calling btmtk_wmt_register() here would
++	 * power BT on first and CONSYS would drop before Wi-Fi starts.
++	 */
+ 	mutex_unlock(&wmt_klaunch_lock);
+-	if (cb)
+-		cb();
++	if (!ret && READ_ONCE(wmt_klaunch_ready_cb))
++		schedule_delayed_work(&wmt_klaunch_ready_work,
++				      msecs_to_jiffies(5000));
+ 	return ret;
+ }
+ 
+-static bool wmt_klaunch_initcall_done;
+-
+ static int wmt_klaunch_param_set(const char *val, const struct kernel_param *kp)
+ {
+ 	bool on;
+diff --git a/sound/soc/codecs/Kconfig b/sound/soc/codecs/Kconfig
+index 0aca867ea..b014b2e64 100644
+--- a/sound/soc/codecs/Kconfig
++++ b/sound/soc/codecs/Kconfig
+@@ -2861,6 +2861,14 @@ config SND_SOC_MT6359
+ 	  Enable support for the platform which uses MT6359 as
+ 	  external codec device.
+ 
++config SND_SOC_MT6357_ACCDET
++	tristate "MediaTek MT6357 ACCDET driver"
++	depends on MTK_PMIC_WRAP && IIO
++	help
++	  Headset jack detection (3/4-pole, three buttons) for the MT6357
++	  PMIC, reported through an ASoC jack.
++	  Select N if you don't have a headphone jack on board.
++
+ config SND_SOC_MT6359_ACCDET
+ 	tristate "MediaTek MT6359 ACCDET driver"
+ 	depends on MTK_PMIC_WRAP
+diff --git a/sound/soc/codecs/Makefile b/sound/soc/codecs/Makefile
+index 9fed2d69f..a728937b7 100644
+--- a/sound/soc/codecs/Makefile
++++ b/sound/soc/codecs/Makefile
+@@ -635,6 +635,7 @@ obj-$(CONFIG_SND_SOC_MT6351)	+= snd-soc-mt6351.o
+ obj-$(CONFIG_SND_SOC_MT6357)	+= snd-soc-mt6357.o
+ obj-$(CONFIG_SND_SOC_MT6358)	+= snd-soc-mt6358.o
+ obj-$(CONFIG_SND_SOC_MT6359)	+= snd-soc-mt6359.o
++obj-$(CONFIG_SND_SOC_MT6357_ACCDET) += mt6357-accdet.o
+ obj-$(CONFIG_SND_SOC_MT6359_ACCDET) += mt6359-accdet.o
+ obj-$(CONFIG_SND_SOC_MT6660)	+= snd-soc-mt6660.o
+ obj-$(CONFIG_SND_SOC_NAU8315)   += snd-soc-nau8315.o
+diff --git a/sound/soc/mediatek/Kconfig b/sound/soc/mediatek/Kconfig
+index db55686b1..42587d904 100644
+--- a/sound/soc/mediatek/Kconfig
++++ b/sound/soc/mediatek/Kconfig
+@@ -62,6 +62,7 @@ config SND_SOC_MT6765_MT6357
+ 	tristate "ASoC Audio driver for MT6765 with MT6357 codec"
+ 	depends on SND_SOC_MT6765 && MTK_PMIC_WRAP
+ 	select SND_SOC_MT6357
++	imply SND_SOC_MT6357_ACCDET
+ 	help
+ 	  This adds the ASoC machine driver for Mediatek MT6765 boards
+ 	  with the MT6357 PMIC codec, optionally followed by an analog
+diff --git a/sound/soc/mediatek/mt6765/mt6765-mt6357.c b/sound/soc/mediatek/mt6765/mt6765-mt6357.c
+index 369d6d573..0ea75d4fa 100644
+--- a/sound/soc/mediatek/mt6765/mt6765-mt6357.c
++++ b/sound/soc/mediatek/mt6765/mt6765-mt6357.c
+@@ -9,12 +9,15 @@
+ #include <linux/gpio/consumer.h>
+ #include <linux/module.h>
+ #include <linux/of.h>
++#include <linux/of_platform.h>
+ #include <linux/pinctrl/consumer.h>
+ #include <linux/platform_device.h>
+ 
++#include <sound/jack.h>
+ #include <sound/soc.h>
+ 
+ #include "mt6765-afe-common.h"
++#include "../../codecs/mt6357-accdet.h"
+ 
+ enum {
+ 	PIN_STATE_MOSI_OFF,
+@@ -35,6 +38,14 @@ struct mt6765_mt6357_priv {
+ 	struct pinctrl *pinctrl;
+ 	struct pinctrl_state *pin_states[PIN_STATE_MAX];
+ 	struct gpio_descs *spk_en_gpios;
++	struct snd_soc_component *accdet;
++	struct snd_soc_jack jack;
++};
++
++/* Plugging in headphones mutes the speaker. */
++static struct snd_soc_jack_pin mt6765_mt6357_jack_pins[] = {
++	{ .pin = "Headphone", .mask = SND_JACK_HEADPHONE },
++	{ .pin = "Speaker", .mask = SND_JACK_HEADPHONE, .invert = 1 },
+ };
+ 
+ static int mt6765_mt6357_spk_event(struct snd_soc_dapm_widget *w,
+@@ -211,6 +222,20 @@ static const struct snd_soc_dapm_route mt6765_mt6357_lineout_routes[] = {
+ static int mt6765_mt6357_late_probe(struct snd_soc_card *card)
+ {
+ 	struct snd_soc_dapm_context *dapm = snd_soc_card_to_dapm(card);
++	struct mt6765_mt6357_priv *priv = snd_soc_card_get_drvdata(card);
++
++	if (priv->accdet) {
++		int err = snd_soc_card_jack_new_pins(card, "Headset Jack",
++						     SND_JACK_HEADSET | SND_JACK_BTN_0 |
++						     SND_JACK_BTN_1 | SND_JACK_BTN_2 |
++						     SND_JACK_BTN_3, &priv->jack,
++						     mt6765_mt6357_jack_pins,
++						     ARRAY_SIZE(mt6765_mt6357_jack_pins));
++		if (!err)
++			err = mt6357_accdet_enable_jack_detect(priv->accdet, &priv->jack);
++		if (err)
++			dev_warn(card->dev, "headset jack not enabled: %d\n", err);
++	}
+ 
+ 	if (card->num_aux_devs) {
+ 		int ret = snd_soc_dapm_add_routes(dapm, mt6765_mt6357_amp_routes,
+@@ -271,7 +296,7 @@ static int mt6765_mt6357_dev_probe(struct platform_device *pdev)
+ {
+ 	struct snd_soc_card *card = &mt6765_mt6357_card;
+ 	struct device *dev = &pdev->dev;
+-	struct device_node *platform_node;
++	struct device_node *platform_node, *accdet_node;
+ 	struct device_node *amp_nodes[MT6765_MT6357_MAX_AMPS] = { };
+ 	struct snd_soc_dai_link *dai_link;
+ 	struct mt6765_mt6357_priv *priv;
+@@ -335,6 +360,21 @@ static int mt6765_mt6357_dev_probe(struct platform_device *pdev)
+ 		goto err_put_nodes;
+ 	}
+ 
++	accdet_node = of_parse_phandle(dev->of_node, "mediatek,accdet", 0);
++	if (accdet_node) {
++		struct platform_device *accdet_pdev = of_find_device_by_node(accdet_node);
++
++		of_node_put(accdet_node);
++		if (accdet_pdev) {
++			priv->accdet = snd_soc_lookup_component(&accdet_pdev->dev, NULL);
++			put_device(&accdet_pdev->dev);
++		}
++		if (!priv->accdet) {
++			ret = -EPROBE_DEFER;
++			goto err_put_nodes;
++		}
++	}
++
+ 	mt6765_mt6357_get_pins(dev, priv);
+ 	snd_soc_card_set_drvdata(card, priv);
+ 
