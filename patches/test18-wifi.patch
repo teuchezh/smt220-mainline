@@ -1,0 +1,85 @@
+diff --git a/drivers/pmdomain/mediatek/mt6765-pm-domains.h b/drivers/pmdomain/mediatek/mt6765-pm-domains.h
+index 1d45af689..aef32d9e1 100644
+--- a/drivers/pmdomain/mediatek/mt6765-pm-domains.h
++++ b/drivers/pmdomain/mediatek/mt6765-pm-domains.h
+@@ -55,7 +55,13 @@ static const struct scpsys_domain_data scpsys_domain_data_mt6765[] = {
+ 		.pwr_sta2nd_offs = MT6765_PWR_STATUS_2ND,
+ 		.sram_pdn_bits = 0,
+ 		.sram_pdn_ack_bits = 0,
+-		.caps = MTK_SCPD_KEEP_DEFAULT_OFF,
++		/*
++		 * Not KEEP_DEFAULT_OFF: the bootloader can leave CONN powered on
++		 * with INFRA_TOPAXI_PROTECTEN bits 13/14/16/18 still set. Run
++		 * scpsys_power_on() once at probe to release that bus protection;
++		 * a runtime resume of an already-on genpd skips power_on and
++		 * CONSYS then refuses to be accessed.
++		 */
+ 		/*
+ 		 * Same steps as the vendor clk-mt6765-pg.c. The vendor code
+ 		 * never waits for the INFRA_TOPAXI_PROTECTEN_1 bit 18 ack, so
+diff --git a/drivers/staging/mtk-connectivity/gen4m/os/linux/gl_init.c b/drivers/staging/mtk-connectivity/gen4m/os/linux/gl_init.c
+index a451fb130..8bd0a2e04 100644
+--- a/drivers/staging/mtk-connectivity/gen4m/os/linux/gl_init.c
++++ b/drivers/staging/mtk-connectivity/gen4m/os/linux/gl_init.c
+@@ -5656,6 +5656,16 @@ static int32_t wlanProbe(void *pvData, void *pvDriverData)
+ 	struct mt66xx_hif_driver_data *prHifDriverData;
+ #endif
+ 
++	/*
++	 * initWlan() snapshots gConEmiPhyBase at module init, but the WMT
++	 * platform probe may run later and populate it. Refresh here, after
++	 * WMT is up, so wlanDownloadEMISection() sees the reserved window.
++	 */
++	if (gConEmiPhyBase) {
++		gConEmiPhyBaseFinal = gConEmiPhyBase;
++		gConEmiSizeFinal = gConEmiSize;
++	}
++
+ #if CFG_MTK_MDDP_SUPPORT
+ 	mddpNotifyWifiOnStart();
+ #endif
+diff --git a/drivers/staging/mtk-connectivity/wmt/common_main/linux/wmt_autolaunch.c b/drivers/staging/mtk-connectivity/wmt/common_main/linux/wmt_autolaunch.c
+index afcf95d8b..5dbe05495 100644
+--- a/drivers/staging/mtk-connectivity/wmt/common_main/linux/wmt_autolaunch.c
++++ b/drivers/staging/mtk-connectivity/wmt/common_main/linux/wmt_autolaunch.c
+@@ -319,25 +319,31 @@ void wmt_klaunch_on_ready(void (*cb)(void))
+ }
+ EXPORT_SYMBOL_GPL(wmt_klaunch_on_ready);
+ 
++static bool wmt_klaunch_initcall_done;
++
+ INT32 wmt_klaunch_start(VOID)
+ {
+-	void (*cb)(void) = NULL;
+ 	INT32 ret;
+ 
++	/*
++	 * wmt_detect calls this from its driver init, before the Wi-Fi/BT/GPS
++	 * function drivers have probed. Defer bring-up to userspace
++	 * (wmt_drv.launch=1), after all device initcalls and probes completed.
++	 */
++	if (!wmt_klaunch_initcall_done)
++		return 0;
++
+ 	mutex_lock(&wmt_klaunch_lock);
+ 	ret = wmt_klaunch_start_locked();
+-	if (wmt_klaunch_done) {
+-		cb = wmt_klaunch_ready_cb;
+-		wmt_klaunch_ready_cb = NULL;
+-	}
++	/*
++	 * Do not invoke wmt_klaunch_ready_cb here: btmtk's callback powers BT
++	 * on immediately and then powers the whole CONSYS off again, before
++	 * Wi-Fi has a chance to use it. Wi-Fi powers the chip on by itself.
++	 */
+ 	mutex_unlock(&wmt_klaunch_lock);
+-	if (cb)
+-		cb();
+ 	return ret;
+ }
+ 
+-static bool wmt_klaunch_initcall_done;
+-
+ static int wmt_klaunch_param_set(const char *val, const struct kernel_param *kp)
+ {
+ 	bool on;

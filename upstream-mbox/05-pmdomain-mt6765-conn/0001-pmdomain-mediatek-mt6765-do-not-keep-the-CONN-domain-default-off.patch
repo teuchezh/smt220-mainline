@@ -1,0 +1,46 @@
+From 46a6f39947cd7deac157d1a4062f24adae60d5f7 Mon Sep 17 00:00:00 2001
+From: cheipstudio-cmyk <cheipstudio@gmail.com>
+Date: Wed, 23 Dec 2026 10:26:42 +0000
+Subject: [PATCH] pmdomain: mediatek: mt6765: do not keep the CONN domain
+ default-off
+
+On MT6765 the bootloader can leave the connectivity (CONN) power domain
+already powered with the INFRA_TOPAXI_PROTECTEN bus-protection bits still
+set.  Because the domain is marked MTK_SCPD_KEEP_DEFAULT_OFF, genpd turns
+it off and later runtime-resumes it through a path that skips
+scpsys_power_on(); the scpsys power-on sequence is what releases the bus
+protection, so CONSYS accesses fail and the Wi-Fi/BT subsystem refuses
+to come up.
+
+Power the domain through scpsys_power_on() once at probe by dropping
+KEEP_DEFAULT_OFF.  The existing power-on steps are shared with the
+vendor clk-mt6765-pg driver and now run at probe, clearing PROTECTEN
+(observed 0x16098/0x40040 -> 0x98/0x40) so WMT/CONSYS can be accessed.
+
+Signed-off-by: cheipstudio-cmyk <cheipstudio@gmail.com>
+---
+ drivers/pmdomain/mediatek/mt6765-pm-domains.h | 8 +++++++-
+ 1 file changed, 7 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/pmdomain/mediatek/mt6765-pm-domains.h b/drivers/pmdomain/mediatek/mt6765-pm-domains.h
+index 1d45af689..aef32d9e1 100644
+--- a/drivers/pmdomain/mediatek/mt6765-pm-domains.h
++++ b/drivers/pmdomain/mediatek/mt6765-pm-domains.h
+@@ -55,7 +55,13 @@ static const struct scpsys_domain_data scpsys_domain_data_mt6765[] = {
+ 		.pwr_sta2nd_offs = MT6765_PWR_STATUS_2ND,
+ 		.sram_pdn_bits = 0,
+ 		.sram_pdn_ack_bits = 0,
+-		.caps = MTK_SCPD_KEEP_DEFAULT_OFF,
++		/*
++		 * Not KEEP_DEFAULT_OFF: the bootloader can leave CONN powered on
++		 * with INFRA_TOPAXI_PROTECTEN bits 13/14/16/18 still set. Run
++		 * scpsys_power_on() once at probe to release that bus protection;
++		 * a runtime resume of an already-on genpd skips power_on and
++		 * CONSYS then refuses to be accessed.
++		 */
+ 		/*
+ 		 * Same steps as the vendor clk-mt6765-pg.c. The vendor code
+ 		 * never waits for the INFRA_TOPAXI_PROTECTEN_1 bit 18 ack, so
+-- 
+2.47.3
+

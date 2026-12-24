@@ -1,0 +1,57 @@
+From 1a4d1bec84b03282f0a97b90c07a8249aff46f23 Mon Sep 17 00:00:00 2001
+From: cheipstudio-cmyk <cheipstudio@gmail.com>
+Date: Wed, 23 Dec 2026 10:26:20 +0000
+Subject: [PATCH 2/2] arm64: dts: mediatek: mt6765-samsung-gta7litewifi: use
+ FT8201AB touchscreen
+
+The SM-T220 board has a FocalTech FT8201AB touchscreen on SPI1, not the
+Himax HX83102E described in the generic board DTS.  Switch the SPI1
+touch node to the focaltech,ft8201ab compatible with focaltech,fts
+fallback, SPI mode 0 at 6 MHz, reset GPIO172, IRQ GPIO10 and firmware
+focaltech_ts_fw_inx.bin.  Enable pull-up on the SPI1_A pins so the bus is
+not left floating when the touchscreen is idle.
+
+Signed-off-by: cheipstudio-cmyk <cheipstudio@gmail.com>
+---
+ .../boot/dts/mediatek/mt6765-samsung-gta7litewifi.dts  | 10 ++++------
+ 1 file changed, 4 insertions(+), 6 deletions(-)
+
+diff --git a/arch/arm64/boot/dts/mediatek/mt6765-samsung-gta7litewifi.dts b/arch/arm64/boot/dts/mediatek/mt6765-samsung-gta7litewifi.dts
+index 6b890fade..654623532 100644
+--- a/arch/arm64/boot/dts/mediatek/mt6765-samsung-gta7litewifi.dts
++++ b/arch/arm64/boot/dts/mediatek/mt6765-samsung-gta7litewifi.dts
+@@ -948,7 +948,7 @@ pins-spi {
+ 				 <PINMUX_GPIO26__FUNC_SPI1_A_CSB>,
+ 				 <PINMUX_GPIO27__FUNC_SPI1_A_MO>,
+ 				 <PINMUX_GPIO28__FUNC_SPI1_A_CLK>;
+-			bias-disable;
++			bias-pull-up;
+ 		};
+ 	};
+ 	x606f_touch_pins: touch-pins {
+@@ -1146,11 +1146,9 @@ &spi1 {
+ 	status = "okay";
+ 
+ 	touchscreen@0 {
+-		compatible = "himax,hx83102e-spi";
++		compatible = "focaltech,ft8201ab", "focaltech,fts";
+ 		reg = <0>;
+-		spi-max-frequency = <10000000>;
+-		spi-cpha;
+-		spi-cpol;
++		spi-max-frequency = <6000000>;
+ 		pinctrl-names = "default";
+ 		pinctrl-0 = <&x606f_touch_pins>;
+ 		interrupt-parent = <&pio>;
+@@ -1158,7 +1156,7 @@ touchscreen@0 {
+ 		reset-gpios = <&pio 172 GPIO_ACTIVE_LOW>;
+ 		vdd-supply = <&mt6357_vldo28_reg>;
+ 		panel = <&dsi_panel>;
+-		firmware-name = "Himax_mdt_firmware.bin";
++		firmware-name = "focaltech_ts_fw_inx.bin";
+ 		touchscreen-size-x = <800>;
+ 		touchscreen-size-y = <1340>;
+ 	};
+-- 
+2.47.3
+

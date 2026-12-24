@@ -1,0 +1,38 @@
+From 4bacd2868755735f9ef3a05ecfd11697049e5dd7 Mon Sep 17 00:00:00 2001
+From: rlf3iii <249347361+rlf3iii@users.noreply.github.com>
+Date: Wed, 23 Dec 2026 10:26:33 +0000
+Subject: [PATCH 2/2] arm64: dts: mediatek: mt6765-samsung-gta7litewifi: add
+ AF6133E magnetometer
+
+Describe the Voltafield AF6133E magnetometer on I2C1 at address 0x0c.
+The chip answers with product code 0x68 at register 0, matching the
+sensor listed by the SCP sensor hub firmware.  The stock DT describes no
+regulator or reset line for it, so the node only needs the compatible
+and address.
+
+Signed-off-by: cheipstudio-cmyk <cheipstudio@gmail.com>
+---
+ .../boot/dts/mediatek/mt6765-samsung-gta7litewifi.dts    | 9 ++++++++-
+ 1 file changed, 8 insertions(+), 1 deletion(-)
+
+diff --git a/arch/arm64/boot/dts/mediatek/mt6765-samsung-gta7litewifi.dts b/arch/arm64/boot/dts/mediatek/mt6765-samsung-gta7litewifi.dts
+index 6b890fade..17ac25936 100644
+--- a/arch/arm64/boot/dts/mediatek/mt6765-samsung-gta7litewifi.dts
++++ b/arch/arm64/boot/dts/mediatek/mt6765-samsung-gta7litewifi.dts
+@@ -1224,5 +1224,12 @@ light-sensor@39 {
+ 		compatible = "ams,tsl2540";
+ 		reg = <0x39>;
+ 	};
+-	/* 0x0c also answers (reg 0 = 0x68: Voltafield AF6133E compass, per the SCP firmware's driver list); no driver, unused */
++	/*
++	 * Voltafield AF6133E compass (reg 0 reads 0x68; named in the SCP sensor
++	 * hub firmware driver list).  Stock DT has no regulator/reset for it.
++	 */
++	magnetometer@c {
++		compatible = "voltafield,af6133e";
++		reg = <0x0c>;
++	};
+ };
+-- 
+2.47.3
+

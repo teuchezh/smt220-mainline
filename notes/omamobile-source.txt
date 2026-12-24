@@ -1,0 +1,6 @@
+branch: gta7litewifi-as-tested
+commit: 4736e31b1fb712f8486a85a1bcd069be74f603e1
+commit date: 2026-12-05 06:43:28 -0600
+source config: /root/cheip-os/out/smt220-research/refs-mt6765/saved/omamobile-gta7litewifi/kernel.config
+sha256 kernel.config: 9c9137d89fb74ce72c9dfceca4811d942440f1db408030da97ade0bd750e0f74
+sha256 board DTS: 75d43df487709730e0f8e2044184b9ee45783386d81613d5c0c9bde754cc4c6b

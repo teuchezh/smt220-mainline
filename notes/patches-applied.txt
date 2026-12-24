@@ -1,0 +1,47 @@
+Restored Linux 6.18.9 baseline patches:
+Source tarball: linux-6.18.9.tar.xz sha256 030115ff8fb4cb536d8449dc40ebc3e314e86ba1b316a6ae21091a11cc930578 (removed from /tmp after extract)
+Patches from refs-mt6765/saved/samsung-gta7litewifi-maintained/device/samsung-gta7litewifi/patches/mt6765-mainline:
+0001-07ec1c53ae.patch
+0002-b50755db58.patch
+0003-72a1605387.patch
+0004-b809c18f1c.patch
+0005-c69a8e222e.patch
+0006-5dc9ad4948.patch
+0007-c633ae97d1.patch
+0008-37cd592106.patch
+0009-0132a974ec.patch
+0010-9a17211342.patch
+0011-e0365ca0c2.patch
+0012-5b6971899c.patch
+0013-faf8c99198.patch
+0014-6533d0797b.patch
+0015-fb7b606638.patch
+0016-533fe9ee77.patch
+0017-f1448e2458.patch
+0018-ec31526d52.patch
+0019-14ca5ebaf5.patch
+0020-7eef89a6b6.patch
+0021-06170eed69.patch
+0022-595293762a.patch
+0023-2da192914d.patch
+0024-9b20651ebc.patch
+0025-f92ae8a86b.patch
+0026-22b4320e48.patch
+Applied with: patch -p1 -F3 --no-backup-if-mismatch (all 26 OK; 0007 and 0010 fuzz 1; no rejects)
+
+Local baseline additions (see restore/0001-board-dts-v8-dtb.patch):
+ - arch/arm64/boot/dts/mediatek/mt6765-samsung-gta7litewifi.dts copied from device repo, then chosen/bootargs + framebuffer_reserved no-map removal to match smt220-test-v8.dtb
+ - arch/arm64/boot/dts/mediatek/Makefile: add mt6765-samsung-gta7litewifi.dtb
+
+DRM/DTS/PHY/panel port (see restore/0002-drm-dts-backport.patch):
+ - Rabbit R1 patches skipped as already covered by baseline 26 patches: 0d90ab88668e (mmsys), a93fc1739aac (mtk_drm_drv mt6765)
+ - Applied filtered driver hunks: 7a4e0c9234b4 (OVL), 621a78eb5ff9 (RGB planes), f50779f11ad4 (RDMA), 7f7fdcedd58c (DSI write length), 3c9a0eaad187 (DSI timings)
+ - af417bedbcc9 (DSI power): ported manually to 6.18.9 API (5 rejected hunks fixed; kept 6.18.9 IRQ/refcount data model, no atomic/lock/reset_control changes from 7.3.9)
+ - New: phy-mtk-mipi-dsi-mt6765.c adapted to 6.18.9 phy-mtk-mipi-dsi API; core match + ref_clk; Makefile
+ - New: panel-hx83102e.c (SM-T220 800x1340 4-lane panel, init table from vendor lcm); Kconfig/Makefile
+ - DTSI: mt6765 display compat/resets + dsi_phy compatible; board DTS: dsi/dsi_phy/panel@0 reset GPIO45
+
+v17 additions (see restore/0003-v17-mt6370-panel-power.patch, restore/config-v17-drm):
+ - panel-hx83102e.c: optional vddp/vddn 6.0V regulators, vendor reset/init + DCS 0x51=0xFFF, disable/unprepare, backlight
+ - board DTS: &pio pinctrl (GPIO48/49 I2C5, GPIO3 MT6370 IRQ, GPIO45 reset), &i2c5 mt6370@34 (adc/backlight/regulators), panel supplies+backlight
+ - config: I2C_MT65XX=y, MFD_MT6370=y, REGULATOR=y, REGULATOR_MT6370=y, BACKLIGHT_CLASS_DEVICE=y, BACKLIGHT_MT6370=y

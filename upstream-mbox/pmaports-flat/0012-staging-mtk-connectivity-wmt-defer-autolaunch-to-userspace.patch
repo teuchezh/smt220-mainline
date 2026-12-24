@@ -1,0 +1,71 @@
+From 3134127adaedb04f8b1ca29e96c23b45a12b0894 Mon Sep 17 00:00:00 2001
+From: cheipstudio-cmyk <cheipstudio@gmail.com>
+Date: Wed, 23 Dec 2026 10:27:01 +0000
+Subject: [PATCH 2/3] staging: mtk-connectivity: wmt: defer autolaunch to
+ userspace
+
+wmt_detect calls wmt_klaunch_start() from its driver init, before the
+Wi-Fi, BT and GPS function drivers have probed.  Starting WMT that early
+lets the BT ready callback power BT on and then power CONSYS off again
+before Wi-Fi can use it, and leaves the function drivers racing the
+launch.
+
+Return early from wmt_klaunch_start() until the late initcall has set
+wmt_klaunch_initcall_done.  Userspace can then request the in-kernel
+bring-up with wmt_drv.launch=1 once all function drivers are probed, and
+stop invoking the BT ready callback from the launch path: Wi-Fi powers
+the chip on by itself.
+
+Signed-off-by: cheipstudio-cmyk <cheipstudio@gmail.com>
+---
+ .../wmt/common_main/linux/wmt_autolaunch.c    | 24 ++++++++++++-------
+ 1 file changed, 15 insertions(+), 9 deletions(-)
+
+diff --git a/drivers/staging/mtk-connectivity/wmt/common_main/linux/wmt_autolaunch.c b/drivers/staging/mtk-connectivity/wmt/common_main/linux/wmt_autolaunch.c
+index afcf95d8b..5dbe05495 100644
+--- a/drivers/staging/mtk-connectivity/wmt/common_main/linux/wmt_autolaunch.c
++++ b/drivers/staging/mtk-connectivity/wmt/common_main/linux/wmt_autolaunch.c
+@@ -319,25 +319,31 @@ void wmt_klaunch_on_ready(void (*cb)(void))
+ }
+ EXPORT_SYMBOL_GPL(wmt_klaunch_on_ready);
+ 
++static bool wmt_klaunch_initcall_done;
++
+ INT32 wmt_klaunch_start(VOID)
+ {
+-	void (*cb)(void) = NULL;
+ 	INT32 ret;
+ 
++	/*
++	 * wmt_detect calls this from its driver init, before the Wi-Fi/BT/GPS
++	 * function drivers have probed. Defer bring-up to userspace
++	 * (wmt_drv.launch=1), after all device initcalls and probes completed.
++	 */
++	if (!wmt_klaunch_initcall_done)
++		return 0;
++
+ 	mutex_lock(&wmt_klaunch_lock);
+ 	ret = wmt_klaunch_start_locked();
+-	if (wmt_klaunch_done) {
+-		cb = wmt_klaunch_ready_cb;
+-		wmt_klaunch_ready_cb = NULL;
+-	}
++	/*
++	 * Do not invoke wmt_klaunch_ready_cb here: btmtk's callback powers BT
++	 * on immediately and then powers the whole CONSYS off again, before
++	 * Wi-Fi has a chance to use it. Wi-Fi powers the chip on by itself.
++	 */
+ 	mutex_unlock(&wmt_klaunch_lock);
+-	if (cb)
+-		cb();
+ 	return ret;
+ }
+ 
+-static bool wmt_klaunch_initcall_done;
+-
+ static int wmt_klaunch_param_set(const char *val, const struct kernel_param *kp)
+ {
+ 	bool on;
+-- 
+2.47.3
+

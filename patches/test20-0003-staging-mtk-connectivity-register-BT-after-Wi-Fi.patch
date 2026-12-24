@@ -1,0 +1,50 @@
+--- a/drivers/staging/mtk-connectivity/wmt/common_main/linux/wmt_autolaunch.c
++++ b/drivers/staging/mtk-connectivity/wmt/common_main/linux/wmt_autolaunch.c
+@@ -27,6 +27,7 @@
+ #include <linux/mutex.h>
+ #include <linux/sysfs.h>
+ #include <linux/string.h>
++#include <linux/workqueue.h>
+ 
+ #include "osal_typedef.h"
+ #include "osal.h"
+@@ -305,6 +306,21 @@
+  */
+ static void (*wmt_klaunch_ready_cb)(void);
+ 
++static void wmt_klaunch_ready_work_fn(struct work_struct *work)
++{
++	void (*cb)(void);
++
++	mutex_lock(&wmt_klaunch_lock);
++	cb = wmt_klaunch_ready_cb;
++	wmt_klaunch_ready_cb = NULL;
++	mutex_unlock(&wmt_klaunch_lock);
++
++	if (cb)
++		cb();
++}
++
++static DECLARE_DELAYED_WORK(wmt_klaunch_ready_work, wmt_klaunch_ready_work_fn);
++
+ void wmt_klaunch_on_ready(void (*cb)(void))
+ {
+ 	bool now;
+@@ -336,11 +352,14 @@
+ 	mutex_lock(&wmt_klaunch_lock);
+ 	ret = wmt_klaunch_start_locked();
+ 	/*
+-	 * Do not invoke wmt_klaunch_ready_cb here: btmtk's callback powers BT
+-	 * on immediately and then powers the whole CONSYS off again, before
+-	 * Wi-Fi has a chance to use it. Wi-Fi powers the chip on by itself.
++	 * Defer the BT HCI registration until Wi-Fi has had time to power
++	 * the chip on and probe; calling btmtk_wmt_register() here would
++	 * power BT on first and CONSYS would drop before Wi-Fi starts.
+ 	 */
+ 	mutex_unlock(&wmt_klaunch_lock);
++	if (!ret && READ_ONCE(wmt_klaunch_ready_cb))
++		schedule_delayed_work(&wmt_klaunch_ready_work,
++				      msecs_to_jiffies(5000));
+ 	return ret;
+ }
+ 

@@ -1,0 +1,65 @@
+From aa4bd0c852f057b14583dbf3ed12b528bd86f6f2 Mon Sep 17 00:00:00 2001
+From: cheipstudio-cmyk <cheipstudio@gmail.com>
+Date: Wed, 23 Dec 2026 10:25:47 +0000
+Subject: [PATCH 2/3] arm64: dts: mediatek: mt6765-samsung-gta7litewifi: fix
+ MT6370 and TCPC IRQ pins
+
+The stock board wires the MT6370 PMIC interrupt to GPIO3, not GPIO11.
+Drive GPIO3 as an input with a pull-up for the PMIC IRQ and GPIO41 for
+the TCPC IRQ, so both wake-up sources are muxed and pulled up as the
+vendor DTS does.  Without the GPIO3 pinctrl the MT6370 IRQ is not
+delivered reliably.
+
+Signed-off-by: cheipstudio-cmyk <cheipstudio@gmail.com>
+---
+ .../mediatek/mt6765-samsung-gta7litewifi.dts  | 20 ++++++++++++++++++-
+ 1 file changed, 19 insertions(+), 1 deletion(-)
+
+diff --git a/arch/arm64/boot/dts/mediatek/mt6765-samsung-gta7litewifi.dts b/arch/arm64/boot/dts/mediatek/mt6765-samsung-gta7litewifi.dts
+index a22934901..d76ba75c8 100644
+--- a/arch/arm64/boot/dts/mediatek/mt6765-samsung-gta7litewifi.dts
++++ b/arch/arm64/boot/dts/mediatek/mt6765-samsung-gta7litewifi.dts
+@@ -713,7 +713,9 @@ gta7_mt6370: pmic@34 {
+ 		compatible = "mediatek,mt6370";
+ 		reg = <0x34>;
+ 		wakeup-source;
+-		interrupts-extended = <&pio 11 IRQ_TYPE_LEVEL_LOW>;
++		pinctrl-names = "default";
++		pinctrl-0 = <&x606f_mt6370_irq_pins>;
++		interrupts-extended = <&pio 3 IRQ_TYPE_LEVEL_LOW>;
+ 		interrupt-controller;
+ 		#interrupt-cells = <1>;
+ 
+@@ -749,6 +751,8 @@ gta7_otg_vbus: usb-otg-vbus-regulator {
+ 
+ 		tcpc {
+ 			compatible = "mediatek,mt6370-tcpc";
++			pinctrl-names = "default";
++			pinctrl-0 = <&x606f_tcpc_irq_pins>;
+ 			interrupts-extended = <&pio 41 IRQ_TYPE_LEVEL_LOW>;
+ 
+ 			connector {
+@@ -985,6 +989,20 @@ pins {
+ 			bias-pull-up;
+ 		};
+ 	};
++	x606f_mt6370_irq_pins: mt6370-irq-pins {
++		pins-irq {
++			pinmux = <PINMUX_GPIO3__FUNC_GPIO3>;
++			input-enable;
++			bias-pull-up;
++		};
++	};
++	x606f_tcpc_irq_pins: tcpc-irq-pins {
++		pins-irq {
++			pinmux = <PINMUX_GPIO41__FUNC_GPIO41>;
++			input-enable;
++			bias-pull-up;
++		};
++	};
+ 	x606f_i2c5_pins: i2c5-pins {
+ 		pins {
+ 			pinmux = <PINMUX_GPIO48__FUNC_SCL5>,
+-- 
+2.47.3
+

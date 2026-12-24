@@ -1,0 +1,1444 @@
+From 197fef6074666a0b155be4fb5ae3c0c5b2f9dd62 Mon Sep 17 00:00:00 2001
+From: itskenny0 <0@kenny.cat>
+Date: Mon, 12 Oct 2026 01:08:48 +0000
+Subject: [PATCH] media: mediatek: camsv: split hardware ops per generation and
+ add MT6765 support without IOMMU
+
+---
+ .../bindings/media/mediatek,mt8365-camsv.yaml |  58 ++-
+ drivers/media/platform/mediatek/isp/Makefile  |   1 +
+ .../media/platform/mediatek/isp/mtk_camsv.h   |  80 +++-
+ .../platform/mediatek/isp/mtk_camsv_hw.c      | 322 ++++++++++---
+ .../platform/mediatek/isp/mtk_camsv_hw.h      |  19 -
+ .../platform/mediatek/isp/mtk_camsv_mt6765.c  | 447 ++++++++++++++++++
+ .../platform/mediatek/isp/mtk_camsv_video.c   | 101 ++--
+ 7 files changed, 894 insertions(+), 134 deletions(-)
+ delete mode 100644 drivers/media/platform/mediatek/isp/mtk_camsv_hw.h
+ create mode 100644 drivers/media/platform/mediatek/isp/mtk_camsv_mt6765.c
+
+diff --git a/Documentation/devicetree/bindings/media/mediatek,mt8365-camsv.yaml b/Documentation/devicetree/bindings/media/mediatek,mt8365-camsv.yaml
+index 723df7c1a900ff..8c29bf6d1d28d8 100644
+--- a/Documentation/devicetree/bindings/media/mediatek,mt8365-camsv.yaml
++++ b/Documentation/devicetree/bindings/media/mediatek,mt8365-camsv.yaml
+@@ -18,9 +18,12 @@ description:
+ 
+ properties:
+   compatible:
+-    const: mediatek,mt8365-camsv
++    enum:
++      - mediatek,mt6765-camsv
++      - mediatek,mt8365-camsv
+ 
+   reg:
++    minItems: 1
+     items:
+       - description: camsv base
+       - description: img0 base
+@@ -33,20 +36,27 @@ properties:
+     maxItems: 1
+ 
+   clocks:
+-    items:
+-      - description: cam clock
+-      - description: camtg clock
+-      - description: camsv clock
++    minItems: 3
++    maxItems: 5
+ 
+   clock-names:
+-    items:
+-      - const: cam
+-      - const: camtg
+-      - const: camsv
++    minItems: 3
++    maxItems: 5
+ 
+   iommus:
+     maxItems: 1
+ 
++  mediatek,larb:
++    $ref: /schemas/types.yaml#/definitions/phandle
++    description:
++      SMI LARB the IMGO DMA port goes through, kept powered while capturing.
++
++  memory-region:
++    maxItems: 1
++    description:
++      Optional shared-dma-pool for the capture buffers. Without an IOMMU the
++      buffers must be physically contiguous and below 4 GiB.
++
+   ports:
+     $ref: /schemas/graph.yaml#/properties/ports
+ 
+@@ -64,9 +74,37 @@ required:
+   - clocks
+   - clock-names
+   - power-domains
+-  - iommus
+   - ports
+ 
++allOf:
++  - if:
++      properties:
++        compatible:
++          const: mediatek,mt8365-camsv
++    then:
++      properties:
++        reg:
++          minItems: 3
++        clocks:
++          items:
++            - description: cam clock
++            - description: camtg clock
++            - description: camsv clock
++        clock-names:
++          items:
++            - const: cam
++            - const: camtg
++            - const: camsv
++      required:
++        - iommus
++    else:
++      properties:
++        reg:
++          maxItems: 1
++        clock-names:
++          items:
++            enum: [ cam, camtg, camsv0, camsv1, camsv2 ]
++
+ additionalProperties: false
+ 
+ examples:
+diff --git a/drivers/media/platform/mediatek/isp/Makefile b/drivers/media/platform/mediatek/isp/Makefile
+index 6d6280d18fed3c..78226c311fb0be 100644
+--- a/drivers/media/platform/mediatek/isp/Makefile
++++ b/drivers/media/platform/mediatek/isp/Makefile
+@@ -1,6 +1,7 @@
+ # SPDX-License-Identifier: GPL-2.0
+ 
+ mtk-camsv-objs += mtk_camsv_hw.o
++mtk-camsv-objs += mtk_camsv_mt6765.o
+ mtk-camsv-objs += mtk_camsv_video.o
+ obj-$(CONFIG_MTK_CAMSV) += mtk-camsv.o
+ 
+diff --git a/drivers/media/platform/mediatek/isp/mtk_camsv.h b/drivers/media/platform/mediatek/isp/mtk_camsv.h
+index f8e3245bf10fe2..58e0c8588404b3 100644
+--- a/drivers/media/platform/mediatek/isp/mtk_camsv.h
++++ b/drivers/media/platform/mediatek/isp/mtk_camsv.h
+@@ -10,6 +10,7 @@
+ #include <linux/clk.h>
+ #include <linux/err.h>
+ #include <linux/errno.h>
++#include <linux/interrupt.h>
+ #include <linux/kernel.h>
+ #include <linux/pm_runtime.h>
+ #include <linux/videodev2.h>
+@@ -86,6 +87,54 @@ struct mtk_cam_video_device {
+ 	const struct mtk_cam_format_info *fmtinfo;
+ };
+ 
++struct mtk_cam_dev;
++struct seq_file;
++
++/**
++ * struct mtk_camsv_hw_ops - CAMSV hardware generation specific operations
++ * @fbc_init: Optional, program the frame buffer controller depth when buffers
++ *	      are allocated
++ * @setup: Program the hardware for streaming. Called powered, before
++ *	   @stream_on, with the vb2 buffers queued so far on buf_list
++ * @buf_queue: Add a buffer to buf_list and hand it to the hardware if needed
++ * @stream_on: Enable the CMOS and VF data path
++ * @stream_off: Stop the data path. Called powered
++ * @resume: Restore the streaming state after a runtime resume while streaming
++ * @isr: Interrupt handler, data is the struct mtk_cam_dev
++ * @dbg_show: Optional, dump hardware state to debugfs. Called powered
++ */
++struct mtk_camsv_hw_ops {
++	void (*fbc_init)(struct mtk_cam_dev *cam_dev, unsigned int num_buffers);
++	void (*setup)(struct mtk_cam_dev *cam_dev, unsigned int count,
++		      u32 width, u32 height, u32 bpl,
++		      const struct mtk_cam_format_info *fmtinfo);
++	void (*buf_queue)(struct mtk_cam_dev *cam_dev,
++			  struct mtk_cam_dev_buffer *buf, bool streaming);
++	void (*stream_on)(struct mtk_cam_dev *cam_dev);
++	void (*stream_off)(struct mtk_cam_dev *cam_dev);
++	void (*resume)(struct mtk_cam_dev *cam_dev);
++	irq_handler_t isr;
++	void (*dbg_show)(struct seq_file *m, struct mtk_cam_dev *cam_dev);
++};
++
++/**
++ * struct mtk_cam_stats - Interrupt statistics, for debugging
++ * @irqs: Number of interrupts handled
++ * @sof: Number of start of frame interrupts
++ * @hw_done: Number of frames ended by the hardware, dropped or not
++ * @done: Number of frames written to a buffer
++ * @errors: Number of error interrupts
++ * @last_err: Last error interrupt status
++ */
++struct mtk_cam_stats {
++	unsigned int irqs;
++	unsigned int sof;
++	unsigned int hw_done;
++	unsigned int done;
++	unsigned int errors;
++	u32 last_err;
++};
++
+ /**
+  * struct mtk_cam_dev - MediaTek camera device structure.
+  * @dev: Pointer to device.
+@@ -102,8 +151,12 @@ struct mtk_cam_video_device {
+  * @vdev: The video device node.
+  * @seninf: Pointer to the seninf pad.
+  * @sequence: Buffer sequence number.
+- * @buf_list_lock: Protects the buffer list.
++ * @buf_list_lock: Protects the buffer list, @hw_buf and @hw_active.
+  * @buf_list: List head for the buffer list.
++ * @hw_buf: Buffer currently owned by the hardware (MT6765).
++ * @hw_active: The hardware is streaming and may consume buffers (MT6765).
++ * @stats: Interrupt statistics.
++ * @debugfs: debugfs directory.
+  */
+ struct mtk_cam_dev {
+ 	struct device *dev;
+@@ -125,22 +178,47 @@ struct mtk_cam_dev {
+ 
+ 	spinlock_t buf_list_lock;
+ 	struct list_head buf_list;
++	struct mtk_cam_dev_buffer *hw_buf;
++	bool hw_active;
++
++	struct mtk_cam_stats stats;
++	struct dentry *debugfs;
+ };
+ 
+ /**
+  * struct mtk_cam_conf - MediaTek camera configuration structure
++ * @ops: hardware generation specific operations
++ * @fmts: pixel formats exposed on the video node, the first is the default
++ * @num_fmts: number of entries in @fmts
++ * @clk_names: clock names, NULL to use all the clocks of the DT node
++ * @num_clks: number of entries in @clk_names
++ * @split_regs: the IMGO and TG registers are separate memory resources
++ * @needs_iommu: defer probing until the device is behind an IOMMU
++ * @dma_bits: DMA addressing limit when not behind an IOMMU, 0 for default
+  * @tg_sen_mode: TG sensor mode
+  * @module_en: module enable
+  * @imgo_con: dma control register
+  * @imgo_con2: dma control register 2
++ * @imgo_con3: dma control register 3
+  */
+ struct mtk_cam_conf {
++	const struct mtk_camsv_hw_ops *ops;
++	const u32 *fmts;
++	u8 num_fmts;
++	const char * const *clk_names;
++	u8 num_clks;
++	bool split_regs;
++	bool needs_iommu;
++	u8 dma_bits;
+ 	u32 tg_sen_mode;
+ 	u32 module_en;
+ 	u32 imgo_con;
+ 	u32 imgo_con2;
++	u32 imgo_con3;
+ };
+ 
++extern const struct mtk_cam_conf mtk_camsv_mt6765_conf;
++
+ int mtk_cam_dev_init(struct mtk_cam_dev *cam_dev);
+ void mtk_cam_dev_cleanup(struct mtk_cam_dev *cam_dev);
+ int mtk_cam_video_register(struct mtk_cam_dev *cam_dev);
+diff --git a/drivers/media/platform/mediatek/isp/mtk_camsv_hw.c b/drivers/media/platform/mediatek/isp/mtk_camsv_hw.c
+index 57915e3cdc4c6d..8d7bb559306fac 100644
+--- a/drivers/media/platform/mediatek/isp/mtk_camsv_hw.c
++++ b/drivers/media/platform/mediatek/isp/mtk_camsv_hw.c
+@@ -5,17 +5,22 @@
+  */
+ 
+ #include <linux/bits.h>
++#include <linux/debugfs.h>
+ #include <linux/device.h>
++#include <linux/dma-mapping.h>
+ #include <linux/interrupt.h>
+ #include <linux/iommu.h>
+ #include <linux/iopoll.h>
+ #include <linux/ktime.h>
+ #include <linux/module.h>
++#include <linux/of.h>
++#include <linux/of_platform.h>
++#include <linux/of_reserved_mem.h>
+ #include <linux/platform_device.h>
+ #include <linux/property.h>
++#include <linux/seq_file.h>
+ 
+ #include "mtk_camsv.h"
+-#include "mtk_camsv_hw.h"
+ #include "mtk_camsv_reg.h"
+ 
+ 
+@@ -26,7 +31,30 @@
+ 
+ #define MTK_CAMSV_AUTOSUSPEND_DELAY_MS 100
+ 
++static const struct mtk_camsv_hw_ops mtk_camsv30_ops;
++
++static const char * const mtk_camsv30_clk_names[] = { "cam", "camtg", "camsv" };
++
++static const u32 mtk_camsv30_fmts[] = {
++	/* The 1st entry is the default image format */
++	V4L2_PIX_FMT_SBGGR8,
++	V4L2_PIX_FMT_SGBRG8,
++	V4L2_PIX_FMT_SGRBG8,
++	V4L2_PIX_FMT_SRGGB8,
++	V4L2_PIX_FMT_UYVY,
++	V4L2_PIX_FMT_VYUY,
++	V4L2_PIX_FMT_YUYV,
++	V4L2_PIX_FMT_YVYU,
++};
++
+ static const struct mtk_cam_conf camsv_conf = {
++	.ops = &mtk_camsv30_ops,
++	.fmts = mtk_camsv30_fmts,
++	.num_fmts = ARRAY_SIZE(mtk_camsv30_fmts),
++	.clk_names = mtk_camsv30_clk_names,
++	.num_clks = ARRAY_SIZE(mtk_camsv30_clk_names),
++	.split_regs = true,
++	.needs_iommu = true,
+ 	.tg_sen_mode = CAMSV_TG_SEN_MODE_DBL_DATA_BUS_EN,
+ 	.module_en = CAMSV_MODULE_EN_DB_EN | CAMSV_MODULE_EN_TG_EN,
+ 	.imgo_con = ((0x8  << CAMSV_IMGO_SV_CON_MAX_BURST_LEN_SHIFT) &
+@@ -64,13 +92,13 @@ static void mtk_camsv_tg_write(struct mtk_cam_dev *priv, u32 reg, u32 value)
+ 	writel(value, priv->regs_tg + reg);
+ }
+ 
+-void mtk_camsv_update_buffers_add(struct mtk_cam_dev *cam_dev,
+-					   struct mtk_cam_dev_buffer *buf)
++static void mtk_camsv_update_buffers_add(struct mtk_cam_dev *cam_dev,
++					 struct mtk_cam_dev_buffer *buf)
+ {
+ 	mtk_camsv_img0_write(cam_dev, CAMSV_IMGO_SV_BASE_ADDR, buf->daddr);
+ }
+ 
+-void mtk_camsv_cmos_vf_hw_enable(struct mtk_cam_dev *cam_dev)
++static void mtk_camsv_cmos_vf_hw_enable(struct mtk_cam_dev *cam_dev)
+ {
+ 	unsigned int fbc_val;
+ 	u32 clk_en = CAMSV_TG_DP_CLK_EN | CAMSV_DMA_DP_CLK_EN |
+@@ -89,7 +117,7 @@ void mtk_camsv_cmos_vf_hw_enable(struct mtk_cam_dev *cam_dev)
+ 			     CAMSV_TG_VF_CON_VFDATA_EN);
+ }
+ 
+-void mtk_camsv_cmos_vf_hw_disable(struct mtk_cam_dev *cam_dev)
++static void mtk_camsv_cmos_vf_hw_disable(struct mtk_cam_dev *cam_dev)
+ {
+ 	unsigned int fbc_val;
+ 
+@@ -118,8 +146,8 @@ void mtk_camsv_cmos_vf_hw_disable(struct mtk_cam_dev *cam_dev)
+  *     Drop condition: FBC_CNT == FBC_NUM
+  */
+ 
+-void mtk_camsv_fbc_init(struct mtk_cam_dev *cam_dev,
+-				 unsigned int num_buffers)
++static void mtk_camsv_fbc_init(struct mtk_cam_dev *cam_dev,
++			       unsigned int num_buffers)
+ {
+ 	unsigned int fbc_val;
+ 
+@@ -138,7 +166,7 @@ void mtk_camsv_fbc_init(struct mtk_cam_dev *cam_dev,
+ 	pm_runtime_put_autosuspend(cam_dev->dev);
+ }
+ 
+-void mtk_camsv_fbc_inc(struct mtk_cam_dev *cam_dev)
++static void mtk_camsv_fbc_inc(struct mtk_cam_dev *cam_dev)
+ {
+ 	unsigned int fbc_val;
+ 
+@@ -149,11 +177,11 @@ void mtk_camsv_fbc_inc(struct mtk_cam_dev *cam_dev)
+ 	mtk_camsv_write(cam_dev, CAMSV_IMGO_FBC, fbc_val);
+ }
+ 
+-void mtk_camsv_setup(struct mtk_cam_dev *cam_dev, unsigned int count,
+-		     u32 w, u32 h, u32 bpl, u32 mbus_fmt)
++static void mtk_camsv_setup(struct mtk_cam_dev *cam_dev, unsigned int count,
++			    u32 w, u32 h, u32 bpl,
++			    const struct mtk_cam_format_info *fmtinfo)
+ {
+ 	const struct mtk_cam_conf *conf = cam_dev->conf;
+-	const struct mtk_cam_format_info *fmtinfo;
+ 	struct mtk_cam_dev_buffer *buf;
+ 	unsigned long flags;
+ 	unsigned int i;
+@@ -162,8 +190,6 @@ void mtk_camsv_setup(struct mtk_cam_dev *cam_dev, unsigned int count,
+ 	for (i = 0; i < count; i++)
+ 		mtk_camsv_fbc_inc(cam_dev);
+ 
+-	fmtinfo = mtk_cam_format_info_by_code(mbus_fmt);
+-
+ 	mtk_camsv_tg_write(cam_dev, CAMSV_TG_SEN_MODE, conf->tg_sen_mode);
+ 
+ 	mtk_camsv_tg_write(cam_dev, CAMSV_TG_SEN_GRAB_PXL,
+@@ -269,26 +295,171 @@ static irqreturn_t isp_irq_camsv(int irq, void *data)
+ 	return IRQ_HANDLED;
+ }
+ 
+-static int mtk_camsv_probe(struct platform_device *pdev)
++static void mtk_camsv_buf_queue(struct mtk_cam_dev *cam_dev,
++				struct mtk_cam_dev_buffer *buf, bool streaming)
++{
++	unsigned long flags;
++
++	/* Add the buffer into the tracking list */
++	spin_lock_irqsave(&cam_dev->buf_list_lock, flags);
++	if (streaming && list_empty(&cam_dev->buf_list))
++		mtk_camsv_update_buffers_add(cam_dev, buf);
++
++	list_add_tail(&buf->list, &cam_dev->buf_list);
++	spin_unlock_irqrestore(&cam_dev->buf_list_lock, flags);
++	if (streaming)
++		mtk_camsv_fbc_inc(cam_dev);
++}
++
++static void mtk_camsv_resume(struct mtk_cam_dev *cam_dev)
+ {
+-	static const char * const clk_names[] = { "cam", "camtg", "camsv"};
++	struct mtk_cam_dev_buffer *buf;
++	unsigned long flags;
++
++	spin_lock_irqsave(&cam_dev->buf_list_lock, flags);
++	buf = list_first_entry_or_null(&cam_dev->buf_list,
++				       struct mtk_cam_dev_buffer,
++				       list);
++	if (buf)
++		mtk_camsv_update_buffers_add(cam_dev, buf);
++
++	spin_unlock_irqrestore(&cam_dev->buf_list_lock, flags);
++}
++
++static const struct mtk_camsv_hw_ops mtk_camsv30_ops = {
++	.fbc_init = mtk_camsv_fbc_init,
++	.setup = mtk_camsv_setup,
++	.buf_queue = mtk_camsv_buf_queue,
++	.stream_on = mtk_camsv_cmos_vf_hw_enable,
++	.stream_off = mtk_camsv_cmos_vf_hw_disable,
++	.resume = mtk_camsv_resume,
++	.isr = isp_irq_camsv,
++};
++
++/* -----------------------------------------------------------------------------
++ * debugfs
++ */
++
++static int mtk_camsv_stats_show(struct seq_file *m, void *unused)
++{
++	struct mtk_cam_dev *cam_dev = m->private;
++	const struct mtk_cam_stats *stats = &cam_dev->stats;
++
++	seq_printf(m, "irqs:     %u\n", stats->irqs);
++	seq_printf(m, "sof:      %u\n", stats->sof);
++	seq_printf(m, "hw_done:  %u\n", stats->hw_done);
++	seq_printf(m, "done:     %u\n", stats->done);
++	seq_printf(m, "errors:   %u\n", stats->errors);
++	seq_printf(m, "last_err: 0x%08x\n", stats->last_err);
++	seq_printf(m, "sequence: %u\n", cam_dev->sequence);
++
++	return 0;
++}
++DEFINE_SHOW_ATTRIBUTE(mtk_camsv_stats);
++
++static int mtk_camsv_regs_show(struct seq_file *m, void *unused)
++{
++	struct mtk_cam_dev *cam_dev = m->private;
++
++	/* Never power the block up just to read it. */
++	if (pm_runtime_get_if_in_use(cam_dev->dev) <= 0) {
++		seq_puts(m, "powered off\n");
++		return 0;
++	}
++
++	cam_dev->conf->ops->dbg_show(m, cam_dev);
++
++	pm_runtime_put(cam_dev->dev);
++
++	return 0;
++}
++DEFINE_SHOW_ATTRIBUTE(mtk_camsv_regs);
++
++static void mtk_camsv_debugfs_init(struct mtk_cam_dev *cam_dev)
++{
++	cam_dev->debugfs = debugfs_create_dir(dev_name(cam_dev->dev), NULL);
++	debugfs_create_file("stats", 0400, cam_dev->debugfs, cam_dev,
++			    &mtk_camsv_stats_fops);
++	if (cam_dev->conf->ops->dbg_show)
++		debugfs_create_file("regs", 0400, cam_dev->debugfs, cam_dev,
++				    &mtk_camsv_regs_fops);
++}
++
++/* -----------------------------------------------------------------------------
++ * Probe & Remove
++ */
++
++static void mtk_camsv_release_mem(void *data)
++{
++	of_reserved_mem_device_release(data);
++}
+ 
++static void mtk_camsv_unlink_larb(void *data)
++{
++	struct device_link *link = data;
++	struct device *larb_dev = link->supplier;
++
++	device_link_del(link);
++	put_device(larb_dev);
++}
++
++/*
++ * Keep the SMI LARB that the IMGO port goes through powered while the CAMSV
++ * is active. The LARB must be on for the DMA writes to reach memory, whether
++ * or not the port is translated by the IOMMU.
++ */
++static int mtk_camsv_link_larb(struct mtk_cam_dev *cam_dev)
++{
++	struct device *dev = cam_dev->dev;
++	struct platform_device *larb_pdev;
++	struct device_node *larb_node;
++	struct device_link *link;
++
++	larb_node = of_parse_phandle(dev->of_node, "mediatek,larb", 0);
++	if (!larb_node)
++		return 0;
++
++	larb_pdev = of_find_device_by_node(larb_node);
++	of_node_put(larb_node);
++	if (!larb_pdev || !larb_pdev->dev.driver) {
++		if (larb_pdev)
++			put_device(&larb_pdev->dev);
++		return dev_err_probe(dev, -EPROBE_DEFER,
++				     "waiting for the SMI LARB\n");
++	}
++
++	link = device_link_add(dev, &larb_pdev->dev,
++			       DL_FLAG_PM_RUNTIME | DL_FLAG_STATELESS);
++	if (!link) {
++		put_device(&larb_pdev->dev);
++		return dev_err_probe(dev, -EINVAL,
++				     "failed to link to the SMI LARB\n");
++	}
++
++	return devm_add_action_or_reset(dev, mtk_camsv_unlink_larb, link);
++}
++
++static int mtk_camsv_probe(struct platform_device *pdev)
++{
++	const struct mtk_cam_conf *conf;
+ 	struct mtk_cam_dev *cam_dev;
+ 	struct device *dev = &pdev->dev;
+ 	unsigned int i;
++	int irq;
+ 	int ret;
+ 
+-	if (!device_iommu_mapped(dev))
++	conf = device_get_match_data(dev);
++	if (!conf)
++		return -ENODEV;
++
++	if (conf->needs_iommu && !device_iommu_mapped(dev))
+ 		return -EPROBE_DEFER;
+ 
+ 	cam_dev = devm_kzalloc(dev, sizeof(*cam_dev), GFP_KERNEL);
+ 	if (!cam_dev)
+ 		return -ENOMEM;
+ 
+-	cam_dev->conf = device_get_match_data(dev);
+-	if (!cam_dev->conf)
+-		return -ENODEV;
+-
++	cam_dev->conf = conf;
+ 	cam_dev->dev = dev;
+ 	dev_set_drvdata(dev, cam_dev);
+ 
+@@ -297,47 +468,96 @@ static int mtk_camsv_probe(struct platform_device *pdev)
+ 		return dev_err_probe(dev, PTR_ERR(cam_dev->regs),
+ 				     "failed to map register base\n");
+ 
+-	cam_dev->regs_img0 = devm_platform_ioremap_resource(pdev, 1);
+-	if (IS_ERR(cam_dev->regs_img0))
+-		return dev_err_probe(dev, PTR_ERR(cam_dev->regs_img0),
+-				     "failed to map img0 register base\n");
+-
+-	cam_dev->regs_tg = devm_platform_ioremap_resource(pdev, 2);
+-	if (IS_ERR(cam_dev->regs_tg))
+-		return dev_err_probe(dev, PTR_ERR(cam_dev->regs_tg),
+-				     "failed to map TG register base\n");
++	if (conf->split_regs) {
++		cam_dev->regs_img0 = devm_platform_ioremap_resource(pdev, 1);
++		if (IS_ERR(cam_dev->regs_img0))
++			return dev_err_probe(dev, PTR_ERR(cam_dev->regs_img0),
++					     "failed to map img0 register base\n");
+ 
+-	cam_dev->num_clks = ARRAY_SIZE(clk_names);
+-	cam_dev->clks = devm_kcalloc(dev, cam_dev->num_clks,
+-				     sizeof(*cam_dev->clks), GFP_KERNEL);
+-	if (!cam_dev->clks)
+-		return -ENOMEM;
+-
+-	for (i = 0; i < cam_dev->num_clks; ++i)
+-		cam_dev->clks[i].id = clk_names[i];
++		cam_dev->regs_tg = devm_platform_ioremap_resource(pdev, 2);
++		if (IS_ERR(cam_dev->regs_tg))
++			return dev_err_probe(dev, PTR_ERR(cam_dev->regs_tg),
++					     "failed to map TG register base\n");
++	}
+ 
+-	ret = devm_clk_bulk_get(dev, cam_dev->num_clks, cam_dev->clks);
++	if (conf->clk_names) {
++		cam_dev->num_clks = conf->num_clks;
++		cam_dev->clks = devm_kcalloc(dev, cam_dev->num_clks,
++					     sizeof(*cam_dev->clks),
++					     GFP_KERNEL);
++		if (!cam_dev->clks)
++			return -ENOMEM;
++
++		for (i = 0; i < cam_dev->num_clks; ++i)
++			cam_dev->clks[i].id = conf->clk_names[i];
++
++		ret = devm_clk_bulk_get(dev, cam_dev->num_clks, cam_dev->clks);
++	} else {
++		ret = devm_clk_bulk_get_all(dev, &cam_dev->clks);
++		if (ret > 0) {
++			cam_dev->num_clks = ret;
++			ret = 0;
++		} else if (!ret) {
++			ret = -ENOENT;
++		}
++	}
+ 	if (ret)
+ 		return dev_err_probe(dev, ret, "failed to get clocks: %i\n",
+ 				     ret);
+ 
+-	cam_dev->irq = platform_get_irq(pdev, 0);
+-	ret = devm_request_irq(dev, cam_dev->irq, isp_irq_camsv, 0,
++	/* Without an IOMMU the IMGO DMA uses physical addresses. */
++	if (conf->dma_bits && !device_iommu_mapped(dev)) {
++		ret = dma_set_mask_and_coherent(dev,
++						DMA_BIT_MASK(conf->dma_bits));
++		if (ret)
++			return dev_err_probe(dev, ret,
++					     "failed to set the DMA mask\n");
++	}
++
++	/* Optional dedicated CMA pool for the capture buffers. */
++	ret = of_reserved_mem_device_init(dev);
++	if (!ret) {
++		ret = devm_add_action_or_reset(dev, mtk_camsv_release_mem, dev);
++		if (ret)
++			return ret;
++	} else if (ret != -ENODEV) {
++		return dev_err_probe(dev, ret,
++				     "failed to set up the memory region\n");
++	}
++
++	ret = mtk_camsv_link_larb(cam_dev);
++	if (ret)
++		return ret;
++
++	irq = platform_get_irq(pdev, 0);
++	if (irq < 0)
++		return irq;
++	cam_dev->irq = irq;
++
++	spin_lock_init(&cam_dev->buf_list_lock);
++
++	ret = devm_request_irq(dev, cam_dev->irq, conf->ops->isr, 0,
+ 			       dev_name(dev), cam_dev);
+ 	if (ret)
+ 		return dev_err_probe(dev, ret, "failed to request irq=%d\n",
+ 				     cam_dev->irq);
+ 
+-	spin_lock_init(&cam_dev->buf_list_lock);
+-
+ 	/* initialise runtime power management */
+ 	pm_runtime_set_autosuspend_delay(dev, MTK_CAMSV_AUTOSUSPEND_DELAY_MS);
+ 	pm_runtime_use_autosuspend(dev);
+ 	pm_runtime_set_suspended(dev);
+-	devm_pm_runtime_enable(dev);
++	ret = devm_pm_runtime_enable(dev);
++	if (ret)
++		return ret;
+ 
+ 	/* Initialize the v4l2 common part */
+-	return mtk_cam_dev_init(cam_dev);
++	ret = mtk_cam_dev_init(cam_dev);
++	if (ret)
++		return ret;
++
++	mtk_camsv_debugfs_init(cam_dev);
++
++	return 0;
+ }
+ 
+ static void mtk_camsv_remove(struct platform_device *pdev)
+@@ -345,6 +565,7 @@ static void mtk_camsv_remove(struct platform_device *pdev)
+ 	struct device *dev = &pdev->dev;
+ 	struct mtk_cam_dev *cam_dev = dev_get_drvdata(dev);
+ 
++	debugfs_remove_recursive(cam_dev->debugfs);
+ 	mtk_cam_dev_cleanup(cam_dev);
+ 	pm_runtime_dont_use_autosuspend(cam_dev->dev);
+ 	pm_runtime_disable(cam_dev->dev);
+@@ -372,8 +593,6 @@ static int mtk_camsv_runtime_resume(struct device *dev)
+ {
+ 	struct mtk_cam_dev *cam_dev = dev_get_drvdata(dev);
+ 	struct vb2_queue *vbq = &cam_dev->vdev.vbq;
+-	struct mtk_cam_dev_buffer *buf;
+-	unsigned long flags = 0;
+ 	int ret;
+ 
+ 	ret = clk_bulk_prepare_enable(cam_dev->num_clks, cam_dev->clks);
+@@ -383,15 +602,7 @@ static int mtk_camsv_runtime_resume(struct device *dev)
+ 	}
+ 
+ 	if (vb2_is_streaming(vbq)) {
+-
+-		spin_lock_irqsave(&cam_dev->buf_list_lock, flags);
+-		buf = list_first_entry_or_null(&cam_dev->buf_list,
+-					       struct mtk_cam_dev_buffer,
+-					       list);
+-		if (buf)
+-			mtk_camsv_update_buffers_add(cam_dev, buf);
+-
+-		spin_unlock_irqrestore(&cam_dev->buf_list_lock, flags);
++		cam_dev->conf->ops->resume(cam_dev);
+ 
+ 		/* Stream on the sub-device */
+ 		ret = v4l2_subdev_enable_streams(&cam_dev->subdev,
+@@ -418,6 +629,7 @@ static const struct dev_pm_ops mtk_camsv_pm_ops = {
+ #endif
+ 
+ static const struct of_device_id mtk_camsv_of_ids[] = {
++	{ .compatible = "mediatek,mt6765-camsv", .data = &mtk_camsv_mt6765_conf },
+ 	{ .compatible = "mediatek,mt8365-camsv", .data = &camsv_conf },
+ 	{ /* sentinel */ }
+ };
+diff --git a/drivers/media/platform/mediatek/isp/mtk_camsv_hw.h b/drivers/media/platform/mediatek/isp/mtk_camsv_hw.h
+deleted file mode 100644
+index 6b585a7c8cf70c..00000000000000
+--- a/drivers/media/platform/mediatek/isp/mtk_camsv_hw.h
++++ /dev/null
+@@ -1,19 +0,0 @@
+-/* SPDX-License-Identifier: GPL-2.0 */
+-/*
+- * Copyright (c) 2020 BayLibre
+- * Copyright (c) 2022 MediaTek Inc.
+- */
+-
+-#ifndef __MTK_CAMSV_HW_H__
+-#define __MTK_CAMSV_HW_H__
+-
+-void mtk_camsv_setup(struct mtk_cam_dev *cam_dev, unsigned int cont,
+-		     u32 width, u32 height, u32 bpl, u32 mbus_fmt);
+-void mtk_camsv_update_buffers_add(struct mtk_cam_dev *cam_dev,
+-				  struct mtk_cam_dev_buffer *buf);
+-void mtk_camsv_cmos_vf_hw_enable(struct mtk_cam_dev *cam_dev);
+-void mtk_camsv_cmos_vf_hw_disable(struct mtk_cam_dev *cam_dev);
+-void mtk_camsv_fbc_init(struct mtk_cam_dev *cam_dev, unsigned int num_buffers);
+-void mtk_camsv_fbc_inc(struct mtk_cam_dev *cam_dev);
+-
+-#endif /* __MTK_CAMSV_HW_H__ */
+diff --git a/drivers/media/platform/mediatek/isp/mtk_camsv_mt6765.c b/drivers/media/platform/mediatek/isp/mtk_camsv_mt6765.c
+new file mode 100644
+index 00000000000000..eacd2003612889
+--- /dev/null
++++ b/drivers/media/platform/mediatek/isp/mtk_camsv_mt6765.c
+@@ -0,0 +1,447 @@
++// SPDX-License-Identifier: GPL-2.0
++/*
++ * MediaTek MT6765 CAMSV support
++ *
++ * Unlike the ISP3.0 CAMSV of MT8365, the MT6765 CAMSV has one register window
++ * per instance and a frame buffer controller (FBC) that is fed with buffer
++ * addresses through FBC_IMGO_ENQ_ADDR, like the MT8183 CAMSV. The register
++ * layout below comes from the MT6765 vendor kernel (camera_isp.c), the
++ * programming sequence from the MT8183 CAMSV driver of the MediaTek BSP.
++ *
++ * Only one buffer is handed to the hardware at a time. When no buffer is
++ * queued the FBC drops frames until one is.
++ */
++
++#include <linux/bits.h>
++#include <linux/interrupt.h>
++#include <linux/iopoll.h>
++#include <linux/ktime.h>
++#include <linux/seq_file.h>
++
++#include "mtk_camsv.h"
++
++/* CAMSV top */
++#define MT6765_CAMSV_MODULE_EN			0x0010
++#define MT6765_CAMSV_MODULE_EN_TG_EN		BIT(0)
++#define MT6765_CAMSV_MODULE_EN_PAK_EN		BIT(2)
++#define MT6765_CAMSV_MODULE_EN_PAK_SEL		BIT(3)
++#define MT6765_CAMSV_MODULE_EN_IMGO_EN		BIT(4)
++#define MT6765_CAMSV_MODULE_EN_DB_EN		BIT(30)
++#define MT6765_CAMSV_FMT_SEL			0x0014
++#define MT6765_CAMSV_FMT_SEL_RAW8		0x0
++#define MT6765_CAMSV_FMT_SEL_RAW10		0x1
++#define MT6765_CAMSV_FMT_SEL_RAW12		0x2
++#define MT6765_CAMSV_FMT_SEL_YUV422		0x3
++#define MT6765_CAMSV_INT_EN			0x0018
++#define MT6765_CAMSV_INT_STATUS			0x001c
++#define MT6765_CAMSV_SW_CTL			0x0020
++#define MT6765_CAMSV_SW_CTL_IMGO_RST_TRIG	BIT(0)
++#define MT6765_CAMSV_SW_CTL_IMGO_RST_ST		BIT(1)
++#define MT6765_CAMSV_SW_CTL_SW_RST		BIT(2)
++#define MT6765_CAMSV_IMGO_FBC			0x002c
++#define MT6765_CAMSV_IMGO_FBC_RCNT_INC		BIT(0)
++#define MT6765_CAMSV_CLK_EN			0x0030
++#define MT6765_CAMSV_CLK_EN_TG_DP		BIT(0)
++#define MT6765_CAMSV_CLK_EN_PAK_DP		BIT(2)
++#define MT6765_CAMSV_CLK_EN_DMA_DP		BIT(15)
++#define MT6765_CAMSV_DATE_CODE			0x003c
++#define MT6765_CAMSV_PAK			0x004c
++#define MT6765_CAMSV_PAK_RAW8			0x10
++#define MT6765_CAMSV_PAK_RAW10			0x11
++#define MT6765_CAMSV_PAK_RAW12			0x12
++
++/* Frame buffer controller */
++#define MT6765_CAMSV_FBC_IMGO_CTL1		0x0110
++#define MT6765_CAMSV_FBC_IMGO_CTL1_FBC_EN	BIT(15)
++#define MT6765_CAMSV_FBC_IMGO_CTL1_FBC_MODE	BIT(16)
++#define MT6765_CAMSV_FBC_IMGO_CTL1_DMA_RING_EN	BIT(22)
++#define MT6765_CAMSV_FBC_IMGO_CTL2		0x0114
++#define MT6765_CAMSV_FBC_IMGO_ENQ_ADDR		0x0118
++#define MT6765_CAMSV_FBC_IMGO_CUR_ADDR		0x011c
++
++/* IMGO DMA */
++#define MT6765_CAMSV_DMA_SOFT_RSTSTAT		0x0200
++#define MT6765_CAMSV_IMGO_BASE_ADDR		0x0220
++#define MT6765_CAMSV_IMGO_OFST_ADDR		0x0228
++#define MT6765_CAMSV_IMGO_XSIZE			0x0230
++#define MT6765_CAMSV_IMGO_YSIZE			0x0234
++#define MT6765_CAMSV_IMGO_STRIDE		0x0238
++#define MT6765_CAMSV_IMGO_STRIDE_RAW		0x01030000
++#define MT6765_CAMSV_IMGO_STRIDE_YUV		0x01010000
++#define MT6765_CAMSV_IMGO_CON			0x023c
++#define MT6765_CAMSV_IMGO_CON2			0x0240
++#define MT6765_CAMSV_IMGO_CON3			0x0244
++#define MT6765_CAMSV_IMGO_CROP			0x0248
++#define MT6765_CAMSV_DMA_ERR_CTRL		0x0440
++#define MT6765_CAMSV_IMGO_ERR_STAT		0x0444
++
++/* Timing generator */
++#define MT6765_CAMSV_TG_SEN_MODE		0x0500
++#define MT6765_CAMSV_TG_SEN_MODE_CMOS_EN	BIT(0)
++#define MT6765_CAMSV_TG_SEN_MODE_DBL_DATA_BUS	BIT(1)
++#define MT6765_CAMSV_TG_SEN_MODE_TIME_STP_EN	BIT(16)
++#define MT6765_CAMSV_TG_VF_CON			0x0504
++#define MT6765_CAMSV_TG_VF_CON_VFDATA_EN	BIT(0)
++#define MT6765_CAMSV_TG_SEN_GRAB_PXL		0x0508
++#define MT6765_CAMSV_TG_SEN_GRAB_LIN		0x050c
++#define MT6765_CAMSV_TG_PATH_CFG		0x0510
++#define MT6765_CAMSV_TG_PATH_CFG_YUV_U2S_DIS	BIT(12)
++#define MT6765_CAMSV_TG_SOF_CNT			0x0520
++#define MT6765_CAMSV_TG_ERR_CTL			0x052c
++#define MT6765_CAMSV_TG_FRM_CNT_ST		0x0534
++#define MT6765_CAMSV_TG_FRMSIZE_ST		0x0538
++#define MT6765_CAMSV_TG_INTER_ST		0x053c
++
++/* Interrupts */
++#define MT6765_CAMSV_IRQ_TG_ERR			BIT(4)
++#define MT6765_CAMSV_IRQ_TG_GBERR		BIT(5)
++#define MT6765_CAMSV_IRQ_DROP			BIT(6)
++#define MT6765_CAMSV_IRQ_SOF			BIT(7)
++#define MT6765_CAMSV_IRQ_HW_PASS1_DON		BIT(10)
++#define MT6765_CAMSV_IRQ_IMGO_ERR		BIT(16)
++#define MT6765_CAMSV_IRQ_IMGO_OVERR		BIT(17)
++#define MT6765_CAMSV_IRQ_SW_PASS1_DON		BIT(20)
++
++#define MT6765_CAMSV_IRQ_ERR \
++	(MT6765_CAMSV_IRQ_TG_ERR | MT6765_CAMSV_IRQ_TG_GBERR | \
++	 MT6765_CAMSV_IRQ_IMGO_ERR | MT6765_CAMSV_IRQ_IMGO_OVERR)
++
++#define MT6765_CAMSV_IRQ_MASK \
++	(MT6765_CAMSV_IRQ_SOF | MT6765_CAMSV_IRQ_HW_PASS1_DON | \
++	 MT6765_CAMSV_IRQ_SW_PASS1_DON | MT6765_CAMSV_IRQ_ERR)
++
++static u32 mt6765_camsv_read(struct mtk_cam_dev *cam_dev, u32 reg)
++{
++	return readl(cam_dev->regs + reg);
++}
++
++static void mt6765_camsv_write(struct mtk_cam_dev *cam_dev, u32 reg, u32 value)
++{
++	writel(value, cam_dev->regs + reg);
++}
++
++static void mt6765_camsv_set(struct mtk_cam_dev *cam_dev, u32 reg, u32 bits)
++{
++	mt6765_camsv_write(cam_dev, reg, mt6765_camsv_read(cam_dev, reg) | bits);
++}
++
++static void mt6765_camsv_clr(struct mtk_cam_dev *cam_dev, u32 reg, u32 bits)
++{
++	mt6765_camsv_write(cam_dev, reg, mt6765_camsv_read(cam_dev, reg) & ~bits);
++}
++
++/* Must be called with buf_list_lock held. */
++static void mt6765_camsv_enqueue(struct mtk_cam_dev *cam_dev,
++				 struct mtk_cam_dev_buffer *buf)
++{
++	cam_dev->hw_buf = buf;
++	if (!buf)
++		return;
++
++	mt6765_camsv_write(cam_dev, MT6765_CAMSV_FBC_IMGO_ENQ_ADDR,
++			   lower_32_bits(buf->daddr));
++	mt6765_camsv_write(cam_dev, MT6765_CAMSV_IMGO_FBC,
++			   MT6765_CAMSV_IMGO_FBC_RCNT_INC);
++}
++
++static void mt6765_camsv_setup(struct mtk_cam_dev *cam_dev,
++			       unsigned int count, u32 w, u32 h, u32 bpl,
++			       const struct mtk_cam_format_info *fmtinfo)
++{
++	const struct mtk_cam_conf *conf = cam_dev->conf;
++	u32 module_en = MT6765_CAMSV_MODULE_EN_PAK_EN;
++	u32 stride = MT6765_CAMSV_IMGO_STRIDE_RAW;
++	unsigned long flags;
++	u32 fmt_sel, pak;
++	u32 tmp;
++	int ret;
++
++	switch (fmtinfo->bpp) {
++	case 8:
++		fmt_sel = MT6765_CAMSV_FMT_SEL_RAW8;
++		pak = MT6765_CAMSV_PAK_RAW8;
++		break;
++	case 10:
++		fmt_sel = MT6765_CAMSV_FMT_SEL_RAW10;
++		pak = MT6765_CAMSV_PAK_RAW10;
++		break;
++	case 12:
++		fmt_sel = MT6765_CAMSV_FMT_SEL_RAW12;
++		pak = MT6765_CAMSV_PAK_RAW12;
++		break;
++	default:
++		fmt_sel = MT6765_CAMSV_FMT_SEL_YUV422;
++		pak = 0;
++		module_en = MT6765_CAMSV_MODULE_EN_PAK_SEL;
++		stride = MT6765_CAMSV_IMGO_STRIDE_YUV;
++		break;
++	}
++
++	mt6765_camsv_write(cam_dev, MT6765_CAMSV_TG_SEN_MODE,
++			   conf->tg_sen_mode);
++	mt6765_camsv_write(cam_dev, MT6765_CAMSV_TG_SEN_GRAB_PXL,
++			   (w * fmtinfo->w_factor) << 16U);
++	mt6765_camsv_write(cam_dev, MT6765_CAMSV_TG_SEN_GRAB_LIN, h << 16U);
++	mt6765_camsv_write(cam_dev, MT6765_CAMSV_TG_PATH_CFG,
++			   MT6765_CAMSV_TG_PATH_CFG_YUV_U2S_DIS);
++
++	/* Reset the CAMSV and its IMGO DMA */
++	mt6765_camsv_write(cam_dev, MT6765_CAMSV_SW_CTL,
++			   MT6765_CAMSV_SW_CTL_SW_RST);
++	mt6765_camsv_write(cam_dev, MT6765_CAMSV_SW_CTL, 0);
++	mt6765_camsv_write(cam_dev, MT6765_CAMSV_SW_CTL,
++			   MT6765_CAMSV_SW_CTL_IMGO_RST_TRIG);
++	ret = readl_poll_timeout_atomic(cam_dev->regs + MT6765_CAMSV_SW_CTL,
++					tmp, tmp == (MT6765_CAMSV_SW_CTL_IMGO_RST_TRIG |
++						     MT6765_CAMSV_SW_CTL_IMGO_RST_ST),
++					10, 1000);
++	if (ret)
++		dev_warn(cam_dev->dev, "IMGO reset timeout, SW_CTL 0x%08x\n",
++			 tmp);
++	mt6765_camsv_write(cam_dev, MT6765_CAMSV_SW_CTL, 0);
++
++	/* Reading the status clears it */
++	mt6765_camsv_read(cam_dev, MT6765_CAMSV_INT_STATUS);
++	mt6765_camsv_write(cam_dev, MT6765_CAMSV_INT_EN, MT6765_CAMSV_IRQ_MASK);
++
++	mt6765_camsv_write(cam_dev, MT6765_CAMSV_MODULE_EN,
++			   conf->module_en | module_en);
++	mt6765_camsv_write(cam_dev, MT6765_CAMSV_FMT_SEL, fmt_sel);
++	mt6765_camsv_write(cam_dev, MT6765_CAMSV_PAK, pak);
++
++	/* FBC in buffer address enqueue mode */
++	mt6765_camsv_write(cam_dev, MT6765_CAMSV_FBC_IMGO_CTL1, 0);
++	mt6765_camsv_write(cam_dev, MT6765_CAMSV_FBC_IMGO_CTL1,
++			   MT6765_CAMSV_FBC_IMGO_CTL1_FBC_MODE);
++
++	mt6765_camsv_write(cam_dev, MT6765_CAMSV_IMGO_OFST_ADDR, 0);
++	mt6765_camsv_write(cam_dev, MT6765_CAMSV_IMGO_CROP, 0);
++	mt6765_camsv_write(cam_dev, MT6765_CAMSV_IMGO_XSIZE, bpl - 1U);
++	mt6765_camsv_write(cam_dev, MT6765_CAMSV_IMGO_YSIZE, h - 1U);
++	mt6765_camsv_write(cam_dev, MT6765_CAMSV_IMGO_STRIDE, stride | bpl);
++	mt6765_camsv_write(cam_dev, MT6765_CAMSV_IMGO_CON, conf->imgo_con);
++	mt6765_camsv_write(cam_dev, MT6765_CAMSV_IMGO_CON2, conf->imgo_con2);
++	mt6765_camsv_write(cam_dev, MT6765_CAMSV_IMGO_CON3, conf->imgo_con3);
++
++	/* CMOS_EN first */
++	mt6765_camsv_set(cam_dev, MT6765_CAMSV_TG_SEN_MODE,
++			 MT6765_CAMSV_TG_SEN_MODE_CMOS_EN);
++
++	/* then FBC_EN and DMA_RING_EN */
++	mt6765_camsv_set(cam_dev, MT6765_CAMSV_FBC_IMGO_CTL1,
++			 MT6765_CAMSV_FBC_IMGO_CTL1_FBC_EN |
++			 MT6765_CAMSV_FBC_IMGO_CTL1_DMA_RING_EN);
++
++	/* finally IMGO_EN */
++	mt6765_camsv_set(cam_dev, MT6765_CAMSV_MODULE_EN,
++			 MT6765_CAMSV_MODULE_EN_IMGO_EN);
++
++	/* Hand the first queued buffer to the hardware. */
++	spin_lock_irqsave(&cam_dev->buf_list_lock, flags);
++	cam_dev->hw_active = true;
++	mt6765_camsv_enqueue(cam_dev,
++			     list_first_entry_or_null(&cam_dev->buf_list,
++						      struct mtk_cam_dev_buffer,
++						      list));
++	spin_unlock_irqrestore(&cam_dev->buf_list_lock, flags);
++}
++
++static void mt6765_camsv_buf_queue(struct mtk_cam_dev *cam_dev,
++				   struct mtk_cam_dev_buffer *buf,
++				   bool streaming)
++{
++	unsigned long flags;
++
++	spin_lock_irqsave(&cam_dev->buf_list_lock, flags);
++	list_add_tail(&buf->list, &cam_dev->buf_list);
++	if (cam_dev->hw_active && !cam_dev->hw_buf)
++		mt6765_camsv_enqueue(cam_dev, buf);
++	spin_unlock_irqrestore(&cam_dev->buf_list_lock, flags);
++}
++
++static void mt6765_camsv_stream_on(struct mtk_cam_dev *cam_dev)
++{
++	const struct mtk_cam_format_info *fmtinfo = cam_dev->vdev.fmtinfo;
++	u32 clk_en = MT6765_CAMSV_CLK_EN_TG_DP | MT6765_CAMSV_CLK_EN_DMA_DP;
++
++	if (fmtinfo->bpp <= 12)
++		clk_en |= MT6765_CAMSV_CLK_EN_PAK_DP;
++
++	mt6765_camsv_write(cam_dev, MT6765_CAMSV_CLK_EN, clk_en);
++	mt6765_camsv_set(cam_dev, MT6765_CAMSV_TG_VF_CON,
++			 MT6765_CAMSV_TG_VF_CON_VFDATA_EN);
++}
++
++static void mt6765_camsv_stream_off(struct mtk_cam_dev *cam_dev)
++{
++	unsigned long flags;
++
++	mt6765_camsv_clr(cam_dev, MT6765_CAMSV_TG_VF_CON,
++			 MT6765_CAMSV_TG_VF_CON_VFDATA_EN);
++	mt6765_camsv_clr(cam_dev, MT6765_CAMSV_TG_SEN_MODE,
++			 MT6765_CAMSV_TG_SEN_MODE_CMOS_EN);
++	mt6765_camsv_write(cam_dev, MT6765_CAMSV_INT_EN, 0);
++	mt6765_camsv_clr(cam_dev, MT6765_CAMSV_MODULE_EN,
++			 MT6765_CAMSV_MODULE_EN_IMGO_EN);
++	mt6765_camsv_clr(cam_dev, MT6765_CAMSV_FBC_IMGO_CTL1,
++			 MT6765_CAMSV_FBC_IMGO_CTL1_FBC_EN);
++
++	spin_lock_irqsave(&cam_dev->buf_list_lock, flags);
++	cam_dev->hw_active = false;
++	cam_dev->hw_buf = NULL;
++	spin_unlock_irqrestore(&cam_dev->buf_list_lock, flags);
++
++	synchronize_irq(cam_dev->irq);
++}
++
++static void mt6765_camsv_resume(struct mtk_cam_dev *cam_dev)
++{
++	const struct v4l2_pix_format_mplane *fmt = &cam_dev->vdev.format;
++
++	/* The CAM power domain was off, program everything again. */
++	mt6765_camsv_setup(cam_dev, 0, fmt->width, fmt->height,
++			   fmt->plane_fmt[0].bytesperline,
++			   cam_dev->vdev.fmtinfo);
++	mt6765_camsv_stream_on(cam_dev);
++}
++
++static irqreturn_t mt6765_camsv_isr(int irq, void *data)
++{
++	struct mtk_cam_dev *cam_dev = data;
++	struct mtk_cam_dev_buffer *buf = NULL;
++	u32 status;
++
++	status = mt6765_camsv_read(cam_dev, MT6765_CAMSV_INT_STATUS);
++	if (!status)
++		return IRQ_NONE;
++
++	cam_dev->stats.irqs++;
++
++	if (status & MT6765_CAMSV_IRQ_ERR) {
++		cam_dev->stats.errors++;
++		cam_dev->stats.last_err = status;
++		dev_err_ratelimited(cam_dev->dev,
++				    "irq error 0x%08x, frame size 0x%08x, IMGO err 0x%08x\n",
++				    status,
++				    mt6765_camsv_read(cam_dev, MT6765_CAMSV_TG_FRMSIZE_ST),
++				    mt6765_camsv_read(cam_dev, MT6765_CAMSV_IMGO_ERR_STAT));
++	}
++
++	if (status & MT6765_CAMSV_IRQ_HW_PASS1_DON)
++		cam_dev->stats.hw_done++;
++
++	/* A frame was written to the buffer owned by the hardware. */
++	if (status & MT6765_CAMSV_IRQ_SW_PASS1_DON) {
++		spin_lock(&cam_dev->buf_list_lock);
++		if (cam_dev->hw_active && cam_dev->hw_buf) {
++			buf = cam_dev->hw_buf;
++			list_del(&buf->list);
++			mt6765_camsv_enqueue(cam_dev,
++					     list_first_entry_or_null(&cam_dev->buf_list,
++								      struct mtk_cam_dev_buffer,
++								      list));
++		}
++		spin_unlock(&cam_dev->buf_list_lock);
++
++		if (buf) {
++			cam_dev->stats.done++;
++			buf->v4l2_buf.sequence = cam_dev->sequence;
++			buf->v4l2_buf.vb2_buf.timestamp = ktime_get_ns();
++			vb2_buffer_done(&buf->v4l2_buf.vb2_buf,
++					VB2_BUF_STATE_DONE);
++		}
++	}
++
++	/* Count SOF last, a frame done is reported before the next SOF. */
++	if (status & MT6765_CAMSV_IRQ_SOF) {
++		cam_dev->stats.sof++;
++		cam_dev->sequence++;
++	}
++
++	return IRQ_HANDLED;
++}
++
++static void mt6765_camsv_dbg_show(struct seq_file *m,
++				  struct mtk_cam_dev *cam_dev)
++{
++	static const struct {
++		const char *name;
++		u32 offset;
++	} regs[] = {
++		{ "MODULE_EN", MT6765_CAMSV_MODULE_EN },
++		{ "FMT_SEL", MT6765_CAMSV_FMT_SEL },
++		{ "INT_EN", MT6765_CAMSV_INT_EN },
++		{ "SW_CTL", MT6765_CAMSV_SW_CTL },
++		{ "CLK_EN", MT6765_CAMSV_CLK_EN },
++		{ "DATE_CODE", MT6765_CAMSV_DATE_CODE },
++		{ "PAK", MT6765_CAMSV_PAK },
++		{ "FBC_IMGO_CTL1", MT6765_CAMSV_FBC_IMGO_CTL1 },
++		{ "FBC_IMGO_CTL2", MT6765_CAMSV_FBC_IMGO_CTL2 },
++		{ "FBC_IMGO_ENQ_ADDR", MT6765_CAMSV_FBC_IMGO_ENQ_ADDR },
++		{ "FBC_IMGO_CUR_ADDR", MT6765_CAMSV_FBC_IMGO_CUR_ADDR },
++		{ "DMA_SOFT_RSTSTAT", MT6765_CAMSV_DMA_SOFT_RSTSTAT },
++		{ "IMGO_BASE_ADDR", MT6765_CAMSV_IMGO_BASE_ADDR },
++		{ "IMGO_XSIZE", MT6765_CAMSV_IMGO_XSIZE },
++		{ "IMGO_YSIZE", MT6765_CAMSV_IMGO_YSIZE },
++		{ "IMGO_STRIDE", MT6765_CAMSV_IMGO_STRIDE },
++		{ "IMGO_CON", MT6765_CAMSV_IMGO_CON },
++		{ "IMGO_CON2", MT6765_CAMSV_IMGO_CON2 },
++		{ "IMGO_CON3", MT6765_CAMSV_IMGO_CON3 },
++		{ "DMA_ERR_CTRL", MT6765_CAMSV_DMA_ERR_CTRL },
++		{ "IMGO_ERR_STAT", MT6765_CAMSV_IMGO_ERR_STAT },
++		{ "TG_SEN_MODE", MT6765_CAMSV_TG_SEN_MODE },
++		{ "TG_VF_CON", MT6765_CAMSV_TG_VF_CON },
++		{ "TG_SEN_GRAB_PXL", MT6765_CAMSV_TG_SEN_GRAB_PXL },
++		{ "TG_SEN_GRAB_LIN", MT6765_CAMSV_TG_SEN_GRAB_LIN },
++		{ "TG_PATH_CFG", MT6765_CAMSV_TG_PATH_CFG },
++		{ "TG_SOF_CNT", MT6765_CAMSV_TG_SOF_CNT },
++		{ "TG_ERR_CTL", MT6765_CAMSV_TG_ERR_CTL },
++		{ "TG_FRM_CNT_ST", MT6765_CAMSV_TG_FRM_CNT_ST },
++		{ "TG_FRMSIZE_ST", MT6765_CAMSV_TG_FRMSIZE_ST },
++		{ "TG_INTER_ST", MT6765_CAMSV_TG_INTER_ST },
++	};
++	unsigned int i;
++
++	for (i = 0; i < ARRAY_SIZE(regs); i++)
++		seq_printf(m, "%-20s [0x%04x] 0x%08x\n", regs[i].name,
++			   regs[i].offset,
++			   mt6765_camsv_read(cam_dev, regs[i].offset));
++}
++
++static const struct mtk_camsv_hw_ops mt6765_camsv_ops = {
++	.setup = mt6765_camsv_setup,
++	.buf_queue = mt6765_camsv_buf_queue,
++	.stream_on = mt6765_camsv_stream_on,
++	.stream_off = mt6765_camsv_stream_off,
++	.resume = mt6765_camsv_resume,
++	.isr = mt6765_camsv_isr,
++	.dbg_show = mt6765_camsv_dbg_show,
++};
++
++static const u32 mt6765_camsv_fmts[] = {
++	/* The 1st entry is the default image format */
++	V4L2_PIX_FMT_MTISP_SBGGR10,
++	V4L2_PIX_FMT_MTISP_SGBRG10,
++	V4L2_PIX_FMT_MTISP_SGRBG10,
++	V4L2_PIX_FMT_MTISP_SRGGB10,
++	V4L2_PIX_FMT_SBGGR8,
++	V4L2_PIX_FMT_SGBRG8,
++	V4L2_PIX_FMT_SGRBG8,
++	V4L2_PIX_FMT_SRGGB8,
++};
++
++const struct mtk_cam_conf mtk_camsv_mt6765_conf = {
++	.ops = &mt6765_camsv_ops,
++	.fmts = mt6765_camsv_fmts,
++	.num_fmts = ARRAY_SIZE(mt6765_camsv_fmts),
++	/* No IOMMU on the IMGO port: the DMA uses 32-bit physical addresses. */
++	.dma_bits = 32,
++	.tg_sen_mode = MT6765_CAMSV_TG_SEN_MODE_TIME_STP_EN |
++		       MT6765_CAMSV_TG_SEN_MODE_DBL_DATA_BUS,
++	.module_en = MT6765_CAMSV_MODULE_EN_DB_EN |
++		     MT6765_CAMSV_MODULE_EN_TG_EN,
++	/* DMA FIFO depth and burst length, priority thresholds */
++	.imgo_con = 0x80000080,
++	.imgo_con2 = 0x00020002,
++	.imgo_con3 = 0x00020002,
++};
+diff --git a/drivers/media/platform/mediatek/isp/mtk_camsv_video.c b/drivers/media/platform/mediatek/isp/mtk_camsv_video.c
+index c0fa0abf468b70..fbc48e83806db6 100644
+--- a/drivers/media/platform/mediatek/isp/mtk_camsv_video.c
++++ b/drivers/media/platform/mediatek/isp/mtk_camsv_video.c
+@@ -13,7 +13,6 @@
+ #include <media/v4l2-mediabus.h>
+ 
+ #include "mtk_camsv.h"
+-#include "mtk_camsv_hw.h"
+ #include "mtk_camsv_reg.h"
+ 
+ static inline struct mtk_cam_video_device *
+@@ -85,7 +84,7 @@ static const struct mtk_cam_format_info mtk_cam_format_info[] = {
+ 		.imgo_stride = CAMSV_IMGO_SV_STRIDE_BUS_SIZE_EN
+ 			| CAMSV_IMGO_SV_STRIDE_BUS_SIZE_32,
+ 	}, {
+-		.fourcc = V4L2_PIX_FMT_SBGGR10,
++		.fourcc = V4L2_PIX_FMT_MTISP_SBGGR10,
+ 		.code = MEDIA_BUS_FMT_SBGGR10_1X10,
+ 		.bpp = 10,
+ 		.w_factor = 1,
+@@ -96,7 +95,7 @@ static const struct mtk_cam_format_info mtk_cam_format_info[] = {
+ 		.imgo_stride = CAMSV_IMGO_SV_STRIDE_BUS_SIZE_EN
+ 			| CAMSV_IMGO_SV_STRIDE_BUS_SIZE_32,
+ 	}, {
+-		.fourcc = V4L2_PIX_FMT_SGBRG10,
++		.fourcc = V4L2_PIX_FMT_MTISP_SGBRG10,
+ 		.code = MEDIA_BUS_FMT_SGBRG10_1X10,
+ 		.bpp = 10,
+ 		.w_factor = 1,
+@@ -107,7 +106,7 @@ static const struct mtk_cam_format_info mtk_cam_format_info[] = {
+ 		.imgo_stride = CAMSV_IMGO_SV_STRIDE_BUS_SIZE_EN
+ 			| CAMSV_IMGO_SV_STRIDE_BUS_SIZE_32,
+ 	}, {
+-		.fourcc = V4L2_PIX_FMT_SGRBG10,
++		.fourcc = V4L2_PIX_FMT_MTISP_SGRBG10,
+ 		.code = MEDIA_BUS_FMT_SGRBG10_1X10,
+ 		.bpp = 10,
+ 		.w_factor = 1,
+@@ -118,7 +117,7 @@ static const struct mtk_cam_format_info mtk_cam_format_info[] = {
+ 		.imgo_stride = CAMSV_IMGO_SV_STRIDE_BUS_SIZE_EN
+ 			| CAMSV_IMGO_SV_STRIDE_BUS_SIZE_32,
+ 	}, {
+-		.fourcc = V4L2_PIX_FMT_SRGGB10,
++		.fourcc = V4L2_PIX_FMT_MTISP_SRGGB10,
+ 		.code = MEDIA_BUS_FMT_SRGGB10_1X10,
+ 		.bpp = 10,
+ 		.w_factor = 1,
+@@ -251,6 +250,21 @@ mtk_cam_format_info_by_code(u32 code)
+ 	return NULL;
+ }
+ 
++static const struct mtk_cam_format_info *
++mtk_cam_dev_format_info_by_code(const struct mtk_cam_dev *cam, u32 code)
++{
++	const struct mtk_cam_format_info *info;
++	unsigned int i;
++
++	for (i = 0; i < cam->conf->num_fmts; i++) {
++		info = mtk_cam_format_info_by_fourcc(cam->conf->fmts[i]);
++		if (info && info->code == code)
++			return info;
++	}
++
++	return NULL;
++}
++
+ static bool mtk_cam_dev_find_fmt(const struct mtk_cam_vdev_desc *desc,
+ 				 u32 format)
+ {
+@@ -324,7 +338,8 @@ static int mtk_cam_vb2_queue_setup(struct vb2_queue *vq,
+ 		return -EINVAL;
+ 	}
+ 
+-	mtk_camsv_fbc_init(cam, *num_buffers);
++	if (cam->conf->ops->fbc_init)
++		cam->conf->ops->fbc_init(cam, *num_buffers);
+ 
+ 	return 0;
+ }
+@@ -365,17 +380,9 @@ static void mtk_cam_vb2_buf_queue(struct vb2_buffer *vb)
+ {
+ 	struct mtk_cam_dev *cam = vb2_get_drv_priv(vb->vb2_queue);
+ 	struct mtk_cam_dev_buffer *buf = to_mtk_cam_dev_buffer(vb);
+-	unsigned long flags;
+ 
+-	/* Add the buffer into the tracking list */
+-	spin_lock_irqsave(&cam->buf_list_lock, flags);
+-	if (vb2_start_streaming_called(vb->vb2_queue) && list_empty(&cam->buf_list))
+-		mtk_camsv_update_buffers_add(cam, buf);
+-
+-	list_add_tail(&buf->list, &cam->buf_list);
+-	spin_unlock_irqrestore(&cam->buf_list_lock, flags);
+-	if (vb2_start_streaming_called(vb->vb2_queue))
+-		mtk_camsv_fbc_inc(cam);
++	cam->conf->ops->buf_queue(cam, buf,
++				  vb2_start_streaming_called(vb->vb2_queue));
+ }
+ 
+ void mtk_cam_vb2_return_all_buffers(struct mtk_cam_dev *cam,
+@@ -409,11 +416,11 @@ static int mtk_cam_vb2_start_streaming(struct vb2_queue *vq,
+ 		return ret;
+ 	}
+ 
+-	mtk_camsv_setup(cam, count, fmt->width, fmt->height,
+-			fmt->plane_fmt[0].bytesperline, vdev->fmtinfo->code);
++	cam->conf->ops->setup(cam, count, fmt->width, fmt->height,
++			      fmt->plane_fmt[0].bytesperline, vdev->fmtinfo);
+ 
+ 	/* Enable CMOS and VF */
+-	mtk_camsv_cmos_vf_hw_enable(cam);
++	cam->conf->ops->stream_on(cam);
+ 
+ 	/* Start streaming of the whole pipeline now. */
+ 	ret = video_device_pipeline_start(&vdev->vdev, &cam->pipeline);
+@@ -433,8 +440,9 @@ static int mtk_cam_vb2_start_streaming(struct vb2_queue *vq,
+ 
+ fail_no_stream:
+ 	video_device_pipeline_stop(&vdev->vdev);
+-	mtk_cam_vb2_return_all_buffers(cam, VB2_BUF_STATE_QUEUED);
+ fail_pm_put:
++	cam->conf->ops->stream_off(cam);
++	mtk_cam_vb2_return_all_buffers(cam, VB2_BUF_STATE_QUEUED);
+ 	pm_runtime_mark_last_busy(cam->dev);
+ 	pm_runtime_put_autosuspend(cam->dev);
+ 
+@@ -448,7 +456,7 @@ static void mtk_cam_vb2_stop_streaming(struct vb2_queue *vq)
+ 		vb2_queue_to_mtk_cam_video_device(vq);
+ 
+ 	/* Disable CMOS and VF */
+-	mtk_camsv_cmos_vf_hw_disable(cam);
++	cam->conf->ops->stream_off(cam);
+ 
+ 	v4l2_subdev_disable_streams(&cam->subdev,
+ 				    cam->subdev_pads[MTK_CAM_CIO_PAD_VIDEO].index,
+@@ -468,8 +476,6 @@ static const struct vb2_ops mtk_cam_vb2_ops = {
+ 	.buf_queue = mtk_cam_vb2_buf_queue,
+ 	.start_streaming = mtk_cam_vb2_start_streaming,
+ 	.stop_streaming = mtk_cam_vb2_stop_streaming,
+-	.wait_prepare = vb2_ops_wait_prepare,
+-	.wait_finish = vb2_ops_wait_finish,
+ };
+ 
+ /* -----------------------------------------------------------------------------
+@@ -510,10 +516,17 @@ static int mtk_cam_enum_mbus_code(struct v4l2_subdev *sd,
+ 				  struct v4l2_subdev_state *sd_state,
+ 				  struct v4l2_subdev_mbus_code_enum *code)
+ {
+-	if (code->index >= ARRAY_SIZE(mtk_cam_format_info))
++	struct mtk_cam_dev *cam = to_mtk_cam_dev(sd);
++	const struct mtk_cam_format_info *info;
++
++	if (code->index >= cam->conf->num_fmts)
+ 		return -EINVAL;
+ 
+-	code->code = mtk_cam_format_info[code->index].code;
++	info = mtk_cam_format_info_by_fourcc(cam->conf->fmts[code->index]);
++	if (!info)
++		return -EINVAL;
++
++	code->code = info->code;
+ 
+ 	return 0;
+ }
+@@ -522,8 +535,8 @@ static int mtk_cam_set_fmt(struct v4l2_subdev *sd,
+ 			   struct v4l2_subdev_state *sd_state,
+ 			   struct v4l2_subdev_format *fmt)
+ {
++	struct mtk_cam_dev *cam = to_mtk_cam_dev(sd);
+ 	struct v4l2_mbus_framefmt *format;
+-	unsigned int i;
+ 
+ 	/*
+ 	 * We only support pass-through mode, the format on source pads can't
+@@ -532,13 +545,9 @@ static int mtk_cam_set_fmt(struct v4l2_subdev *sd,
+ 	if (fmt->pad != MTK_CAM_CIO_PAD_SENINF)
+ 		return -EINVAL;
+ 
+-	for (i = 0; i < ARRAY_SIZE(mtk_cam_format_info); ++i) {
+-		if (mtk_cam_format_info[i].code == fmt->format.code)
+-			break;
+-	}
+-
+-	if (i == ARRAY_SIZE(mtk_cam_format_info))
+-		fmt->format.code = mtk_cam_format_info[0].code;
++	if (!mtk_cam_dev_format_info_by_code(cam, fmt->format.code))
++		fmt->format.code =
++			mtk_cam_format_info_by_fourcc(cam->conf->fmts[0])->code;
+ 
+ 	format = v4l2_subdev_state_get_format(sd_state, fmt->pad);
+ 	format->width = clamp_t(u32, fmt->format.width,
+@@ -749,7 +758,8 @@ static int mtk_cam_vidioc_enum_fmt(struct file *file, void *fh,
+ 	if (f->index)
+ 		return -EINVAL;
+ 
+-	fmtinfo = mtk_cam_format_info_by_code(f->mbus_code);
++	fmtinfo = mtk_cam_dev_format_info_by_code(video_drvdata(file),
++						  f->mbus_code);
+ 	if (!fmtinfo)
+ 		return -EINVAL;
+ 
+@@ -878,21 +888,7 @@ static const struct v4l2_file_operations mtk_cam_v4l2_fops = {
+  * Init & Cleanup
+  */
+ 
+-static const u32 stream_out_fmts[] = {
+-	/* The 1st entry is the default image format */
+-	V4L2_PIX_FMT_SBGGR8,
+-	V4L2_PIX_FMT_SGBRG8,
+-	V4L2_PIX_FMT_SGRBG8,
+-	V4L2_PIX_FMT_SRGGB8,
+-	V4L2_PIX_FMT_UYVY,
+-	V4L2_PIX_FMT_VYUY,
+-	V4L2_PIX_FMT_YUYV,
+-	V4L2_PIX_FMT_YVYU,
+-};
+-
+ static const struct mtk_cam_vdev_desc video_stream = {
+-	.fmts = stream_out_fmts,
+-	.num_fmts = ARRAY_SIZE(stream_out_fmts),
+ 	.frmsizes =
+ 		&(struct v4l2_frmsizeenum){
+ 			.index = 0,
+@@ -914,11 +910,18 @@ int mtk_cam_video_register(struct mtk_cam_dev *cam)
+ 	struct mtk_cam_video_device *cam_vdev = &cam->vdev;
+ 	struct video_device *vdev = &cam_vdev->vdev;
+ 	struct vb2_queue *vbq = &cam_vdev->vbq;
++	struct mtk_cam_vdev_desc *desc;
+ 	int ret;
+ 
+ 	vb2_dma_contig_set_max_seg_size(cam->dev, DMA_BIT_MASK(32));
+ 
+-	cam_vdev->desc = &video_stream;
++	desc = devm_kmemdup(dev, &video_stream, sizeof(*desc), GFP_KERNEL);
++	if (!desc)
++		return -ENOMEM;
++
++	desc->fmts = cam->conf->fmts;
++	desc->num_fmts = cam->conf->num_fmts;
++	cam_vdev->desc = desc;
+ 
+ 	/* Initialize mtk_cam_video_device */
+ 	mtk_cam_dev_load_default_fmt(cam);

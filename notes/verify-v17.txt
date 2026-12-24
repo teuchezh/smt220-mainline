@@ -1,0 +1,32 @@
+v16-drm boot 8f9213c5c34d912514117d790a3fe43cebc72faa0e12c956cd26d8707bba09b7 tar b98925477dc666b8429a677c47de659112e4739ae44a9df86fbb11c582476cdd
+  ksize 0x197d19 img_sha 159a484ccc7148c61862ba48c03b064e7dee68625dba012e9874a045d2e11e04 dtb_sha 9b48a35e433151cf7b86d64bcc7b7de4a04e9bd44d6648ef00c8b8f9a0f0cf44 cmdline b'console=tty0 ignore_loglevel'
+v17-drm-panel boot 349409982e106634ad986d79cf98740b724a92d68d314257acaa933212aab478 tar aa0a7e57c21c60316eeead50c083d7f3cc61ba40af0243440dd4b40c6aa38943
+  ksize 0x1a0c09 img_sha 01ce64b837627469b6098919a5261d530e9d9a1f41d91603ac47e0618d7b4a64 dtb_sha a041bab627905b9968bc707789bcdb805322748df345107761d9e7204c031f92 cmdline b'console=tty0 ignore_loglevel'
+v17 Image len 0x463808 4601864 ARM64 magic b'ARMd'
+sym mt6370_bl_probe ['ffff800080168e64 t mt6370_bl_probe']
+sym mt6370_probe ['ffff8000802338c4 t mt6370_probe']
+sym mt6370_regulator_probe ['ffff80008019171c t mt6370_regulator_probe']
+sym mtk_i2c_probe ['ffff800080252ec8 t mtk_i2c_probe']
+sym hx83102e_probe ['ffff800080211858 t hx83102e_probe']
+sym mt6765_dsi_ulps ['ffff80008020d020 t mt6765_dsi_ulps']
+sym mt6765_mipitx_data ['ffff8000802c2ab0 D mt6765_mipitx_data']
+dt /soc/i2c@11016000 status = okay
+dt /soc/i2c@11016000 clock-frequency = 100000
+dt /soc/i2c@11016000/pmic@34 compatible = mediatek,mt6370
+dt /soc/i2c@11016000/pmic@34/regulators/dsvpos regulator-min-microvolt = 4000000
+dt /soc/i2c@11016000/pmic@34/regulators/dsvpos regulator-max-microvolt = 6000000
+dt /soc/i2c@11016000/pmic@34/regulators/dsvneg regulator-max-microvolt = 6000000
+dt /soc/i2c@11016000/pmic@34/backlight max-brightness = 1501
+dt /soc/i2c@11016000/pmic@34/backlight default-brightness = 256
+dt /soc/i2c@11016000/pmic@34/backlight mediatek,bled-channel-use = e
+dt /soc/dsi@14014000/panel@0 compatible = samsung,gta7lite-hx83102e
+dt /soc/dsi@14014000/panel@0 compatible = samsung,gta7lite-hx83102e
+cfg CONFIG_I2C_MT65XX True
+cfg CONFIG_MFD_MT6370 True
+cfg CONFIG_REGULATOR True
+cfg CONFIG_REGULATOR_MT6370 True
+cfg CONFIG_BACKLIGHT_CLASS_DEVICE True
+cfg CONFIG_BACKLIGHT_MT6370 True
+cfg CONFIG_DRM_MEDIATEK True
+cfg CONFIG_DRM_PANEL_HX83102E True
+cfg CONFIG_PHY_MTK_MIPI_DSI True

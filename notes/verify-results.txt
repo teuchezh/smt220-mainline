@@ -1,0 +1,45 @@
+== baseline Image v15-clean verification ==
+len 0x412008 4268040 sha256 5dfea8f4cd700c5a69b43114180857d8fa50e017812408984ca1e0f399c39cc4
+v7 len 0x412008 diff bytes 48
+v7 diff groups (timestamp/version strings only): [('0x2de266', '0x2de277'), ('0x3190c8', '0x3190db'), ('0x366749', '0x36674d'), ('0x3667bd', '0x3667c1'), ('0x366839', '0x36683d'), ('0x41045a', '0x41046b')]
+v12 diff bytes 51
+v12 diff groups (includes 0x4 header branch and tail marker absent): [('0x4', '0x6'), ('0x2de266', '0x2de277'), ('0x3190c8', '0x3190db'), ('0x366749', '0x36674d'), ('0x3667bd', '0x3667c1'), ('0x366839', '0x36683d'), ('0x41045a', '0x41046b')]
+v15 word@0x31a088 = 0x940032fb (v12 0x940032fb) match=True
+v15 word@0x31a5d8 = 0xd503245f (v12 0xd503245f) match=True
+v15 word@0x324994 = 0xd10203ff (v12 0xd10203ff) match=True
+v15 word@0x326cf0 = 0xd503245f (v12 0xd503245f) match=True
+v15 word@0x3205f0 = 0xa9b97bfd (v12 0xa9b97bfd) match=True
+v15 word@0x320644 = 0x91078021 (v12 0x91078021) match=True
+v15 word@0x322d08 = 0xa9b87bfd (v12 0xa9b87bfd) match=True
+v15 word@0x322e04 = 0x395c42e0 (v12 0x395c42e0) match=True
+v15 word@0x3209d4 = 0x94002b71 (v12 0x94002b71) match=True
+v15 word@0x26a4fc = 0x97f69f09 (v12 0x97f69f09) match=True
+v15 dtb sha 8c4a9adae2413993b37baa839837017482e988f999c20702812daa6323209f0b equals smt220-test-v8.dtb: True
+== DRM v16 verification ==
+len 0x443008 4468744 sha256 159a484ccc7148c61862ba48c03b064e7dee68625dba012e9874a045d2e11e04
+gzip magic/header 1f8b08000000000002ff
+ARM64 magic offset 56 b'ARMd'
+header code1 branch -> 0x349088
+selected System.map symbols: 6
+  ffff8000802002b0 t mt6765_rdma_write_fifo
+  ffff8000802013ec t mtk_drm_bind
+  ffff80008020203c t mt6765_dsi_ulps
+  ffff800080202630 t mtk_dsi_probe
+  ffff800080206840 t hx83102e_probe
+  ffff8000802b2ab0 D mt6765_mipitx_data
+  CONFIG_DRM_MEDIATEK = y
+  CONFIG_DRM_PANEL_HX83102E = y
+  CONFIG_PHY_MTK_MIPI_DSI = y
+  CONFIG_DRM_FBDEV_EMULATION = y
+  CONFIG_DRM_SIMPLEDRM = y
+  CONFIG_MTK_CMDQ = y
+  CONFIG_MTK_IOMMU = y
+  CONFIG_MTK_SMI = y
+  CONFIG_MFD_MT6370 = <not set>
+  CONFIG_BACKLIGHT_MT6370 = <not set>
+v16 dtb sha 9b48a35e433151cf7b86d64bcc7b7de4a04e9bd44d6648ef00c8b8f9a0f0cf44 len 22710
+== boot images/tar validation ==
+v15-clean boot sha 38b4958afe441175d5218bb685c10fc5a8fcba458a79790d34dd28a7da4597a4 tar sha b05b75a2f03b48a5547dfe3ba43e56cf3e98cd561b2e37417a638f31214836bd ksize 0x18908b rsize 0x3fae7 cmdline b'console=tty0 ignore_loglevel'
+  payload kernel=gzip(Image) matches True
+v16-drm boot sha 8f9213c5c34d912514117d790a3fe43cebc72faa0e12c956cd26d8707bba09b7 tar sha b98925477dc666b8429a677c47de659112e4739ae44a9df86fbb11c582476cdd ksize 0x197d19 rsize 0x3fae7 cmdline b'console=tty0 ignore_loglevel'
+  payload kernel=gzip(Image) matches True

@@ -1,0 +1,15 @@
+BASE 4736e31b1fb712f8486a85a1bcd069be74f603e1 BRINGUP ONLY, NOT PROPOSED: arm64: gta7_reboot + gta7_memlog test helpers
+OK   01-arm64-dts-gta7litewifi-fixes (3 patches)
+OK   02-drm-panel-hx83102-gx-hsd (2 patches)
+OK   03-input-touchscreen-ft8201ab (2 patches)
+OK   04-iio-magnetometer-af6133e (2 patches)
+OK   05-pmdomain-mt6765-conn (1 patches)
+OK   06-staging-mtk-connectivity (3 patches)
+CUM  01-arm64-dts-gta7litewifi-fixes OK
+CUM  02-drm-panel-hx83102-gx-hsd OK
+CUM  03-input-touchscreen-ft8201ab OK
+CUM  04-iio-magnetometer-af6133e OK
+CUM  05-pmdomain-mt6765-conn OK
+CUM  06-staging-mtk-connectivity OK
+CUMULATIVE 13 patches OK: 13 commits
+OK   external-gpu (3 patches, author leow149 <leow149@lucidmail.xyz>)

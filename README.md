@@ -10,33 +10,51 @@ MT6765/MT8768T) on a Linux 7.3.5 Android fork.
 - Commit: `4736e31b1fb712f8486a85a1bcd069be74f603e1`
 - (upstream of that: https://github.com/TMartinPPC/android-kernel-mt6765-rabbitr1, `achilles6`)
 
-## What works (verified on hardware)
+## Status (test31, kernel #25, 2026-12-24)
 
-- Display: DRM/KMS `mediatek-drm`, panel HX83102E 800x1340, MT6370 backlight.
-- Touch: FocalTech FT8201AB over SPI1.0 (driver `focaltech_ft8201ab_spi.c`), IRQ GPIO10.
+Verified on hardware:
+
+- Boot from `recovery` (p39); alpha 4.19 fallback stays in `boot`.
+- Display: DRM/KMS `mediatek-drm`, 800x1340 DSI panel, MT6370 backlight.
+- Touch: FocalTech FT8201AB over SPI1.0, IRQ GPIO10.
 - GPU: upstream `drm/imagination` (`powervr`) on PowerVR GE8320, firmware
-  `rogue_22.87.104.18_v1.fw`, Mesa `pvr` + Zink. Vulkan GE8320, GLES 3.1.
-- Plasma Mobile on GPU: UI 22-38 fps (llvmpipe: 6-15), glmark2 94 vs 46.
-- Battery/charger read-only: MT6357 gauge, MT6370 charger.
+  `rogue_22.87.104.18_v1.fw`, Mesa `pvr` + Zink; GPU DVFS OPP 400/500/680 MHz.
+- CPU turbo OPPs: 2.3/2.4 GHz big, 1.7/1.8 GHz little, off by default
+  (`/sys/devices/system/cpu/cpufreq/boost = 0`); 2.4 GHz stress-tested.
+- Wi-Fi: MTK connectivity/WMT 5 GHz WPA2, DHCP; firmware/NVRAM via initramfs.
+- Bluetooth: `hci0` + BlueZ userspace in the alpha chroot, scanning; physical
+  pairing/audio untested.
+- Audio: `mt6357-sound`/UCM2, speakers + ACCDET headset detection.
+- Sensors: LIS2DW12 accelerometer, AF6133E magnetometer, MN29005 ambient light
+  (raw counts, calibration pending).
+- Battery: `mt6357-battery` capacity/status (charger/fuel gauge).
+- Camera: GC8054 rear 8 MP (CSI1/SENINF3/CAMSV2) and GC02M1 front 2 MP
+  (CSI0/SENINF1/CAMSV1); raw V4L2 capture + host-side softISP + AE/AF
+  (`camera/`); real frames obtained, not stock-Android quality and not
+  integrated into libcamera/PipeWire.
+- Suspend: s2idle 4/4 cycles (long soak pending).
+- Hardware H.264 decode: `/dev/Vcodec` via 32-bit chroot (H.264 1080p60
+  bit-exact); HEVC not working.
+- See `HARDWARE-STATUS.md` and `docs/MAINLINE-STATUS-RU.md` for details.
+
+Known gaps: camera flash, GPS, FDE/USB-OTG host untested, Hall/haptics,
+long-term suspend/battery, camera pipeline integration, HEVC.
 
 ## Contents
 
-- `patches/` - kernel changes (DRM backport, panel/MT6370 power, touch FT8201AB,
-  GPU enablement, initramfs fixes).
-- `config/` - kernel configs and GPU config fragments (OPP, DT node, env).
-- `gpu/` - Mesa pvr / drm/imagination reference patches (see upstream reports).
-- `scripts/` - run helpers.
-- `docs/` - detailed Russian reports (build, DRM backport, panel).
+- `patches/` — board/kernel changes by bring-up stage (display, touch, GPU,
+  Wi-Fi, BT, audio, sensors, suspend, camera probe, OPP).
+- `upstream-mbox/` — 6 clean series / 13 patches prepared for upstream
+  (`VERIFY.txt`, `SHA256SUMS`).
+- `config/` — kernel configs per test and GPU config fragments.
+- `camera/` — camera reports, patches, driver sources, helper sources and
+  capture scripts (`softisp.c`, `stream-cam.c`, `gta7-cam-capture.c`, ...).
+- `overclock/` — CPU turbo-OPP report and logs.
+- `vcodec/` — hardware video decoder report.
+- `docs/` — detailed build/bring-up/status reports (mostly Russian).
+- `gpu/` — Mesa pvr / drm/imagination reference patches.
+- `scripts/` — run helpers.
+- `tools/`, `notes/` — image packaging/audit tools and provenance notes.
 
-## Not in git (see the smb share or GitHub Releases)
-
-Built images (`recovery-7.3.5-*.img`, `smt220-7.3.5-*.tar`), the Mesa/Zink
-overlay (`smt220-gpu-test14-overlay.tar.gz`) and proprietary firmware are
-published as release assets, not committed.
-
-## Known gaps
-
-Wi-Fi (CONSYS bus protection), DVFS above 400 MHz, Xwayland, suspend,
-camera, hardware video decode. The vendor 4.19 track (Bluetooth HCI kernel
-rebuild, Vcodec) lives in the `cheip-os` device package
-`devices/samsung-gta7litewifi/`.
+Built images (`recovery-7.3.5-*.img`, `smt220-7.3.5-*.tar`) and proprietary
+firmware are not committed; they live in the workspace share/releases.

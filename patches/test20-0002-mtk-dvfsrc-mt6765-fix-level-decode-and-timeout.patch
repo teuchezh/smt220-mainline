@@ -1,0 +1,57 @@
+--- a/drivers/soc/mediatek/mtk-dvfsrc.c
++++ b/drivers/soc/mediatek/mtk-dvfsrc.c
+@@ -23,6 +23,12 @@
+ #define DVFSRC_V1_LEVEL_TARGET_LEVEL	GENMASK(15, 0)
+ #define DVFSRC_TGT_LEVEL_IDLE		0x00
+ #define DVFSRC_V1_LEVEL_CURRENT_LEVEL	GENMASK(31, 16)
++/*
++ * MT6765 puts the two 10-bit one-hot level fields 10 bits apart:
++ * TARGET_LEVEL is bits [9:0], CURRENT_LEVEL is bits [29:20].
++ * Reading CURRENT from [31:16] shifts the one-hot bit left by 4.
++ */
++#define DVFSRC_V1_LEVEL_CURRENT_LEVEL_MT6765	GENMASK(29, 20)
+ 
+ #define DVFSRC_V4_LEVEL_TARGET_LEVEL	GENMASK(15, 8)
+ #define DVFSRC_V4_LEVEL_TARGET_PRESENT	BIT(16)
+@@ -222,6 +228,14 @@
+ {
+ 	if (!dvfsrc->dvd->get_target_level)
+ 		return true;
++	/*
++	 * MT6765 legacy SPM leaves a non-zero (one-hot) target in
++	 * DVFSRC_LEVEL after handling a request, so the generic target == 0
++	 * check times out on every request. Completion is confirmed by the
++	 * wait_for_*_level callbacks on the CURRENT field instead.
++	 */
++	if (of_device_is_compatible(dvfsrc->dev->of_node, "mediatek,mt6765-dvfsrc"))
++		return true;
+ 
+ 	return dvfsrc->dvd->get_target_level(dvfsrc) == DVFSRC_TGT_LEVEL_IDLE;
+ }
+@@ -906,7 +920,8 @@
+ 
+ static u32 dvfsrc_get_current_level_mt6765(struct mtk_dvfsrc *dvfsrc)
+ {
+-	u32 bit = dvfsrc_get_current_level_v1(dvfsrc);
++	u32 val = dvfsrc_readl(dvfsrc, DVFSRC_LEVEL);
++	u32 bit = ffs(FIELD_GET(DVFSRC_V1_LEVEL_CURRENT_LEVEL_MT6765, val)) - 1;
+ 	u32 i;
+ 
+ 	for (i = 0; i < ARRAY_SIZE(dvfsrc_level_bits_mt6765); i++)
+@@ -918,12 +933,11 @@
+ 
+ static const struct dvfsrc_soc_data mt6765_data = {
+ 	/*
+-	 * The SPM firmware switches the DRAM here, and from the lowest level it
+-	 * took over 1 ms now and then (the LEVEL register reads no bit until it
+-	 * is done): the request failed though the level came, and with it the
+-	 * GPU's VCORE vote.
++	 * The SPM firmware switches the DRAM/VCORE gear here; on this MT6765
++	 * the transition takes tens of ms (measured up to ~180 ms), during
++	 * which the LEVEL register can read transient/invalid values.
+ 	 */
+-	.poll_timeout_us = 10000,
++	.poll_timeout_us = 250000,
+ 	.opps_desc = dvfsrc_opp_mt6765_desc,
+ 	.num_opps_desc = ARRAY_SIZE(dvfsrc_opp_mt6765_desc),
+ 	.regs = dvfsrc_mt8183_regs,
